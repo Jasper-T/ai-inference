@@ -15,14 +15,19 @@ version and release notes. HTTP service changes are identified below.
 - Automatic batch policy selection from TensorRT engines and profile-aware batching. The SDK matches all inputs against a single optimization profile, pads undersized tail batches when needed, and returns one result per original sample.
 - A standalone ONNX-to-TensorRT converter, `scripts/convert_tensorrt.py`, with explicit optimization profiles and FP32/FP16 build options.
 - `Model.close()` and context-manager support for explicit resource cleanup. Built-in engines wait for in-flight work before releasing their resources.
+- CUDA 12 Docker build targets for HTTP service deployment and GPU development on Linux x86_64. See the [GPU image setup guide](docs/installation.md#nvidia-gpu-镜像).
 
 ### Changed
 
-- Replaced ordered YAML steps with required `model.architecture` and required `processing.pipeline`. Register custom processor pairs through `ProcessingRegistry`.
+- Replaced ordered YAML steps with required `model.architecture` and `processing.pipeline`.
 - Renamed the public types `PreparedInput` and `RawOutput` to `InferInput` and `InferOutput`. Update existing imports to the new names.
-
+- The `onnx-gpu-cu12` and `tensorrt-cu12` extras can be installed together in one CUDA 12 environment, with optional HTTP dependencies from the `service` extra.
 - HTTP shutdown waits for admitted requests and closes the model. Startup configuration failures also close the model.
 - The `Engine` typing protocol now includes `close()`. Custom engines can implement it or inherit `BaseEngine` and use its `_close()` hook to release owned resources. Existing custom engines without `close()` remain compatible at runtime.
+
+### Removed
+
+- Removed the step-based public APIs `Pipeline`, `Step`, `StepRegistry`, `State`, `Context`, and `SampleContext`. Migrate custom steps to processor pairs registered with `ProcessingRegistry`. See the [processor extension guide](docs/extension.md).
 
 ## 0.2.5 - 2026-11-19
 
