@@ -1,0 +1,12 @@
+torch==2.8.0+cu128
+torchvision==0.23.0+cu128
+ultralytics-opencv-headless==8.4.147
+onnx==1.20.1
+onnxsim==0.6.4
+onnxslim
+onnxscript
+debugpy==1.8.22
+grpcio
+grpcio-tools
+grpcio-health-checking
+grpcio-reflection

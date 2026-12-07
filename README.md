@@ -11,6 +11,7 @@ Python ≥3.10，已验证 Python 3.10 / 3.11 / 3.12。当前源码版本为 **0
 | 安装方式 | 适用场景 | 说明 |
 | --- | --- | --- |
 | [源码 + uv（推荐）](docs/installation.md#11-使用-uv推荐) | 示例体验、开发、可复现部署 | 使用仓库锁文件，显式选择 Python 与后端 |
+| [NVIDIA GPU 镜像](docs/installation.md#nvidia-gpu-镜像) | 模型导出、GPU 推理、HTTP 和 gRPC 开发 | CUDA 12、Ultralytics、ONNX Runtime GPU 和原生 TensorRT |
 | [源码 + pip](docs/installation.md#12-使用-pip-本地安装) | 已有 Python 环境 | 支持普通安装和可编辑安装 |
 | [Release wheel](docs/installation.md#21-从-release-安装) | 安装已发布 SDK | 下载指定版本 wheel，选择后端 extra |
 | [自行构建 wheel](docs/installation.md#22-自行构建) | 内部分发、定制版本 | 从源码构建后安装 |

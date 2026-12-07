@@ -1,0 +1,176 @@
+# syntax=docker/dockerfile:1
+
+FROM ghcr.io/astral-sh/uv:0.12.5 AS uv
+
+FROM nvidia/cuda:12.8.1-devel-ubuntu24.04 AS cuda-base
+
+RUN test "$(dpkg --print-architecture)" = amd64 \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates \
+        libglib2.0-0t64 \
+        libcudnn9-cuda-12=9.10.2.21-1 \
+        python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=uv /uv /uvx /usr/local/bin/
+
+FROM cuda-base AS sdk-wheel
+
+WORKDIR /build
+COPY pyproject.toml README.md LICENSE MANIFEST.in ./
+COPY .github/build-constraints.txt ./.github/
+COPY src ./src
+RUN uv build --no-cache --python /usr/bin/python3.12 --wheel \
+        --build-constraint .github/build-constraints.txt --out-dir /wheels
+
+FROM cuda-base AS runtime
+
+ENV VIRTUAL_ENV=/opt/venv \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:${PATH}"
+
+WORKDIR /workspace/ai-inference
+
+# Cache the locked runtime dependencies independently of the SDK wheel.
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-cache --python /usr/bin/python3.12 \
+        --no-default-groups --no-install-project \
+        --extra service --extra onnx-gpu-cu12 --extra tensorrt-cu12
+
+# Expose wheel-provided TensorRT libraries to the native backend and ORT.
+RUN trt_lib="$(find /opt/venv/lib/python3.12/site-packages -name 'libnvinfer.so.10*' -print -quit)" \
+    && test -n "$trt_lib" \
+    && dirname "$trt_lib" > /etc/ld.so.conf.d/ai-inference.conf \
+    && ldconfig
+
+RUN --mount=type=bind,from=sdk-wheel,source=/wheels,target=/wheels <<'SH'
+set -eu
+uv pip install --no-cache --no-deps /wheels/*.whl
+uv pip check
+python - <<'PY'
+from ctypes import CDLL
+
+import onnxruntime as ort
+import tensorrt
+from ai_inference.service.app import app  # Verify that the Uvicorn entry point imports.
+
+CDLL("libcudnn.so.9")
+assert tensorrt.__version__.split(".")[0] == "10"
+assert "CUDAExecutionProvider" in ort.get_available_providers()
+PY
+SH
+
+CMD ["bash"]
+
+FROM runtime AS dev
+
+ARG PYTHON_LOCK_CUTOFF=2026-12-07T00:00:00Z
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        build-essential \
+        python3-dev \
+        curl \
+        gdb \
+        git \
+        gpg \
+        vim \
+        less \
+        ripgrep \
+        jq \
+        file \
+        unzip \
+        iproute2 \
+        iputils-ping \
+        dnsutils \
+        procps \
+        lsof \
+        strace \
+        binutils \
+    && gdb --version \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install NVIDIA profiling tools and unpack trtexec without its APT runtime dependencies.
+RUN nvidia_devtools_repo=https://developer.download.nvidia.com/devtools/repos/ubuntu2404/amd64 \
+    && curl -fsSL "$nvidia_devtools_repo/nvidia.pub" -o /tmp/nvidia-devtools.pub \
+    && gpg --batch --dearmor -o /etc/apt/keyrings/nvidia-devtools.gpg /tmp/nvidia-devtools.pub \
+    && rm /tmp/nvidia-devtools.pub \
+    && printf '%s\n' \
+        'Types: deb' \
+        "URIs: $nvidia_devtools_repo" \
+        'Suites: /' \
+        'Signed-By: /etc/apt/keyrings/nvidia-devtools.gpg' \
+        > /etc/apt/sources.list.d/nvidia-devtools.sources \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nsight-systems-cli \
+    && trtexec_dir="$(mktemp -d)" \
+    && (cd "$trtexec_dir" && apt-get download 'libnvinfer-bin=10.16.0.72-1+cuda12.9') \
+    && dpkg-deb -x "$trtexec_dir"/libnvinfer-bin_*.deb "$trtexec_dir/extracted" \
+    && install -m 0755 "$trtexec_dir/extracted/usr/src/tensorrt/bin/trtexec" /usr/local/bin/trtexec \
+    && rm -rf "$trtexec_dir" \
+    && nsys --version \
+    && trtexec --help >/dev/null \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install the GitHub and gRPC command-line clients.
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /etc/apt/keyrings/github-cli.gpg \
+    && printf '%s\n' \
+        'Types: deb' \
+        'URIs: https://cli.github.com/packages' \
+        'Suites: stable' \
+        'Components: main' \
+        'Signed-By: /etc/apt/keyrings/github-cli.gpg' \
+        > /etc/apt/sources.list.d/github-cli.sources \
+    && curl -fsSL https://github.com/fullstorydev/grpcurl/releases/download/v1.9.4/grpcurl_1.9.4_linux_amd64.deb \
+        -o /tmp/grpcurl.deb \
+    && echo 'c0f3213a3b9ccdf88b005eb91c406c1c0186fbdc3115385907d8cced6313cf41  /tmp/grpcurl.deb' \
+        | sha256sum --check \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gh /tmp/grpcurl.deb \
+    && rm /tmp/grpcurl.deb \
+    && gh --version \
+    && grpcurl -version \
+    && rm -rf /var/lib/apt/lists/*
+
+# Keep the inherited runtime package versions when adding development dependencies.
+COPY docker/requirements.dev.in ./docker/
+RUN uv pip list --format freeze --exclude ai-inference > /tmp/runtime-constraints.txt \
+    && uv pip compile --python /usr/bin/python3.12 --torch-backend cu128 \
+        --exclude-newer "$PYTHON_LOCK_CUTOFF" \
+        --constraint /tmp/runtime-constraints.txt \
+        --exclude-newer-package torch=false \
+        --exclude-newer-package torchvision=false \
+        --exclude-newer-package tensorrt-cu12-bindings=false \
+        --exclude-newer-package tensorrt-cu12-libs=false \
+        --group dev --extra service --extra onnx-gpu-cu12 --extra tensorrt-cu12 \
+        --generate-hashes --format pylock.toml --output-file /opt/pylock.ai-inference-dev.toml \
+        pyproject.toml docker/requirements.dev.in \
+    && uv pip install --require-hashes --no-deps -r /opt/pylock.ai-inference-dev.toml \
+    && rm /tmp/runtime-constraints.txt \
+    && python -m debugpy --version \
+    && uv cache clean
+
+# Keep Claude Code updates independent of the GPU dependency layers.
+RUN curl -fsSL https://downloads.claude.ai/keys/claude-code.asc \
+        -o /etc/apt/keyrings/claude-code.asc \
+    && printf '%s\n' \
+        'Types: deb' \
+        'URIs: https://downloads.claude.ai/claude-code/apt/stable' \
+        'Suites: stable' \
+        'Components: main' \
+        'Signed-By: /etc/apt/keyrings/claude-code.asc 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE' \
+        > /etc/apt/sources.list.d/claude-code.sources \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends claude-code \
+    && claude --version \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY . .
+RUN uv pip install --no-cache --no-deps --build-constraint .github/build-constraints.txt -e . \
+    && uv pip check \
+    && python scripts/check_ort_gpu.py --imports-only
+
+# Keep image-only GPU and export tools installed when invoking uv run.
+ENV UV_NO_SYNC=1

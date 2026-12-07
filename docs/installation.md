@@ -197,3 +197,115 @@ GPU / Ascend extra 在不支持的 Python 或平台上可能跳过运行时依�
 ## 原生 TensorRT
 
 原生后端使用独立的 `tensorrt-cu12` extra，实际 wheel 来自 NVIDIA 官方索引。uv 源已配置在项目中；pip 需添加 `--extra-index-url https://pypi.nvidia.com`。版本、支持平台、锁定依赖导出及安装示例见 [原生 TensorRT](tensorrt.md#安装与适用范围)。这与 ORT 的 `trt` provider 安装路径不同。
+
+
+## NVIDIA GPU 镜像
+
+`runtime` 和 `dev` 两个 target 都基于 `nvidia/cuda:12.8.1-devel-ubuntu24.04`，面向 Linux x86_64。运行容器需要可访问 NVIDIA GPU 的 Docker 主机及 NVIDIA Container Toolkit。从仓库根目录执行构建命令。
+
+### 服务运行镜像
+
+`runtime` 安装 Python 3.12、cuDNN 9、SDK wheel、HTTP 服务依赖、ONNX Runtime GPU 1.24.1 和原生 TensorRT 10.16.0.72。容器默认运行 Bash。部署 HTTP 服务时，在 `docker run` 的镜像名后显式指定 Uvicorn 命令。将模型和 YAML 放在同一个部署目录下，YAML 中的模型路径可以相对于 YAML 文件。
+
+```bash
+docker build --platform linux/amd64 --target runtime \
+  -f docker/Dockerfile.amd64 -t ai-inference-runtime:cu12 .
+docker run --rm --gpus all --shm-size=2g \
+  -v "$PWD/deployment:/deployment:ro" \
+  -e AI_INFERENCE_MODEL_CONFIG=/deployment/model.yaml \
+  -p 127.0.0.1:8000:8000 ai-inference-runtime:cu12 \
+  uvicorn ai_inference.service.app:app --host 0.0.0.0 --port 8000 --workers 1
+```
+
+ONNX 模型使用 `runtime.backend: onnxruntime`，并设置 `runtime.options.providers: cuda`。原生 TensorRT 使用 `runtime.backend: tensorrt`，将 `model.path` 指向与目标环境兼容的原始 TensorRT plan（`.engine`）。需要从 ONNX 生成 plan 时，参见 [TensorRT 转换指南](tensorrt.md#onnx-转换)。服务在启动时加载选定模型，启动后可请求 `/health/ready` 确认就绪。
+
+### GPU 开发镜像
+
+`dev` 继承 `runtime`，额外安装开发工具、PyTorch 2.8.0 cu128、模型导出工具和测试依赖。
+
+```bash
+docker build --platform linux/amd64 --target dev \
+  -f docker/Dockerfile.amd64 -t ai-inference-dev:cu12 .
+docker run --rm -it --gpus all --shm-size=2g \
+  -v "$PWD:/workspace/ai-inference" -p 127.0.0.1:8000:8000 ai-inference-dev:cu12
+```
+
+容器默认进入 Bash。SDK 以可编辑模式安装，挂载仓库后可以直接修改源码。开发环境包含项目基础依赖、`dev` 开发组、HTTP 服务依赖、gRPC 客户端和服务端库、protoc 代码生成、健康检查与反射。ONNX 工具有 ONNX、onnxsim、onnxslim 和 onnxscript。
+
+Claude Code 在独立的构建层中从 Anthropic 的 APT stable 渠道安装，安装后运行 `claude --version` 验证命令可用。首次在容器内运行 `claude` 时按提示登录。
+
+`gdb`、`nsys`、`gh` 和 `grpcurl` 在开发依赖层之前安装并检查。`trtexec` 从 NVIDIA 的 deb 包提取，复用 `runtime` 已安装的 TensorRT 动态库。
+
+镜像使用与项目 CI 一致的 uv 0.12.5。`runtime` 通过 `uv sync --locked` 从仓库的 `uv.lock` 安装 `service`、`onnx-gpu-cu12` 和 `tensorrt-cu12` extra 的依赖，再安装 SDK wheel。
+
+`dev` 将继承的包版本作为解析约束，加入 `dev` 开发组和 `docker/requirements.dev.in`，最后以可编辑模式安装仓库源码。开发依赖按固定上传时间截止点解析，并写入带哈希的 `/opt/pylock.ai-inference-dev.toml`。更新开发依赖时可以复用系统工具层。
+
+虚拟环境位于源码挂载目录之外的 `/opt/venv`，`python`、`uv pip` 和 `uv run` 共用这个环境。镜像设置了 `UV_NO_SYNC=1`，日常执行 `uv run` 会保留镜像环境。手动执行普通 `uv sync` 会按仓库的 `uv.lock` 重建项目依赖，可能移除镜像专用包。
+
+```bash
+uv pip list
+uv run python scripts/check_ort_gpu.py
+uv pip check
+```
+
+| Linux 工具 | 用途 |
+|---|---|
+| `vim` | 编辑文件 |
+| `ss` | 查看监听端口 |
+| `curl` | 发送 HTTP 请求 |
+| `git` | 管理源码 |
+| `free` | 查看内存 |
+| `ip` | 查看网络接口和路由 |
+| `ping` | 测试网络连通性 |
+| `dig` | 查询 DNS |
+| `ps` | 列出进程 |
+| `top` | 监控进程资源占用 |
+| `lsof` | 查看进程打开的文件 |
+| `strace` | 跟踪系统调用 |
+| `readelf` | 检查 ELF 动态库依赖 |
+| `less` | 分页阅读日志 |
+| `rg` | 搜索代码 |
+| `jq` | 处理 JSON |
+| `file` | 识别文件类型 |
+| `unzip` | 解压 ZIP 文件 |
+| `gdb` | 调试原生代码并查看崩溃调用栈 |
+| `trtexec` | 构建和测量 TensorRT 引擎，版本与 Python 环境中的 TensorRT 一致 |
+| `nsys` | 采集 CUDA 时间线、CPU 调用栈和线程调度 |
+| `debugpy` | 调试容器内的 Python 进程 |
+| `grpcurl` | 从命令行调用 gRPC 服务 |
+| `gh` | 操作 GitHub 和执行发布脚本 |
+
+需要用 Nsight Systems 同时采集 CUDA 时间线和 CPU 调用栈时，可按下面的方式启动容器。`--cpuset-cpus=4-7` 是绑核示例，请按 GPU 宿主机上可用的逻辑 CPU 编号调整。`--cap-add=SYS_ADMIN` 允许在容器内使用 CPU 采样所需的 `perf_event_open`，也可以使用仅额外放行该系统调用的 seccomp 配置。[NVIDIA 容器采集说明](https://docs.nvidia.com/nsight-systems/UserGuide/#enable-docker-collection)
+
+```bash
+docker run --rm -it --gpus all --shm-size=2g \
+  --cpuset-cpus=4-7 --cap-add=SYS_ADMIN \
+  -v "$PWD:/workspace/ai-inference" ai-inference-dev:cu12
+```
+
+进入容器后，检查采样权限并采集一份报告。报告写入挂载目录，可以用开发机上的 Nsight Systems GUI 打开。
+
+```bash
+nsys status --environment
+mkdir -p results
+nsys profile --trace=cuda,nvtx \
+  --sample=process-tree --cpuctxsw=process-tree \
+  -o results/ort-gpu-cpu python scripts/check_ort_gpu.py
+```
+
+Ultralytics 使用与项目共用 OpenCV 的 headless 发行包，Python 入口为 `from ultralytics import YOLO`。训练权重可挂载到 `models/`。YOLO27 仍在预览阶段，官方尚未公开代码和权重。[YOLO27 发布状态](https://docs.ultralytics.com/models/yolo27/)
+
+在容器内执行以下两项 GPU 验收。第一项分别验证 ORT 的 CUDA 和 TensorRT provider 实际执行了计算节点。第二项覆盖项目原生 TensorRT 的转换、反序列化和推理。
+
+```bash
+python scripts/check_ort_gpu.py
+AI_INFERENCE_TENSORRT_GPU_TESTS=1 python -m pytest -q tests/test_tensorrt_gpu.py
+```
+
+准备好配置指定的模型后，可在容器内启动项目 HTTP 服务。gRPC 库可用于开发自己的服务和生成 stub。
+
+```bash
+AI_INFERENCE_MODEL_CONFIG=configs/yolo11.yaml \
+  uvicorn ai_inference.service.app:app --host 0.0.0.0 --port 8000
+python -m grpc_tools.protoc --version
+```
