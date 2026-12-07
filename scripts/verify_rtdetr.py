@@ -72,8 +72,8 @@ def main():
     config = Config.model_validate(d)
     from processing_reference import reference_settings
 
-    pre_settings, post_settings = reference_settings(config, "rtdetr")
     model = Model(config)
+    pre_settings, post_settings = reference_settings(model.config, "rtdetr")
     image = cv2.imread(str(args.image))
     if image is None:
         raise ValueError("cannot decode image")

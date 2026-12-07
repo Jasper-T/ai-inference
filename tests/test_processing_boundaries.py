@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from ai_inference import BaseEngine, Config, EngineRegistry, Model, Pipeline
+from ai_inference import BaseEngine, Config, EngineRegistry, Model
 
 
 class ProcessingEngine(BaseEngine):
@@ -33,25 +33,17 @@ def model(config):
 @pytest.mark.parametrize("stage,device", [("preprocess", "cuda"), ("postprocess", "trt")])
 def test_unimplemented_placement_rejected_before_engine(config, stage, device, monkeypatch):
     data = config.model_dump()
-    data[stage]["device"] = device
+    data["processing"]["pipeline"] = device
 
     def unexpected(*args):
         pytest.fail("must reject placement before allocating a session")
 
     monkeypatch.setattr(EngineRegistry, "create", unexpected)
-    with pytest.raises(ValueError, match="not implemented"):
+    with pytest.raises(ValueError, match="unknown processing pipeline"):
         Model(Config.model_validate(data))
 
 
 def test_cpu_placement_independent_of_predict_provider(model):
-    assert model.preprocessor.settings.device == "cpu"
-    assert model.postprocessor.settings.device == "cpu"
+    assert model.config.runtime.options["providers"] == "cuda"
+    assert model.preprocessor.source_color == "BGR"
     assert model.predictor.engine is model.engine
-    assert isinstance(model.preprocessor, Pipeline)
-    assert isinstance(model.postprocessor, Pipeline)
-
-
-def test_model_uses_pipeline_directly(model):
-    assert isinstance(model.preprocessor, Pipeline)
-    assert isinstance(model.postprocessor, Pipeline)
-    assert not hasattr(model, "adapter")

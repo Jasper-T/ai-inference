@@ -1,4 +1,5 @@
 model:
+  architecture: rfdetr
   name: rfdetr_aipp_synthetic
   path: ../../models/rfdetr_synthetic.om
 runtime:
@@ -11,20 +12,10 @@ runtime:
     mode: fixed
     size: 4
     padding: repeat_last
-preprocess:
-  source_color: BGR
-  steps:
-  - resize:
-      width: 560
-      height: 560
-  - pack:
-      input_name: input
-postprocess:
-  steps:
-  - rfdetr_decode:
-      boxes_name: dets
-      logits_name: labels
-      threshold: 0.4
-      clip_boxes: false
-      integer_boxes: true
-      num_classes: 2
+processing:
+  pipeline: aipp
+  preprocess: {}
+  postprocess:
+    num_classes: 2
+    clip_boxes: false
+    integer_boxes: true

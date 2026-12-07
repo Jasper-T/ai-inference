@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ai_inference import Config, DefaultPredictor, PreparedInput, TensorRTEngine
+from ai_inference import Config, DefaultPredictor, InferInput, TensorRTEngine
 
 if os.environ.get("AI_INFERENCE_TENSORRT_GPU_TESTS") != "1":
     pytest.skip(
@@ -51,10 +51,9 @@ def test_real_tensorrt_conversion_execution_and_profile_switch(tmp_path, dynamic
         ]
     subprocess.run(command, check=True, timeout=300)
     config = Config(
-        model={"name": "add", "path": target},
+        processing={"pipeline": "cpu"},
+        model={"architecture": "yolo11", "name": "add", "path": target},
         runtime={"backend": "tensorrt", "warmup": False},
-        preprocess={"steps": []},
-        postprocess={"steps": []},
     )
     engine = TensorRTEngine(config)
     try:
@@ -62,7 +61,7 @@ def test_real_tensorrt_conversion_execution_and_profile_switch(tmp_path, dynamic
         for count, width in [(5, 2), (3, 4), (1, 2)] if dynamic else [(3, 2)]:
             x = np.arange(count * width, dtype=np.float32).reshape(count, width)
             aux = x + 3
-            prepared = PreparedInput({"x": x, "aux": aux}, tuple(range(count)))
+            prepared = InferInput({"x": x, "aux": aux}, tuple(range(count)))
             raw = DefaultPredictor(engine, engine.config)(prepared)
             np.testing.assert_allclose(raw.tensors["y"], x + aux, atol=1e-6, rtol=1e-6)
     finally:

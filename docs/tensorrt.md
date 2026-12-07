@@ -1,6 +1,6 @@
 # 原生 TensorRT 后端
 
-原生后端使用 NVIDIA TensorRT Python API 加载序列化 engine；`runtime.backend: tensorrt` 与 ONNX Runtime 的 `runtime.options.providers: trt` 是两条独立路径。SDK 和 HTTP 均使用现有 Model 入口，前后处理仍由 Pipeline 配置。
+原生后端使用 NVIDIA TensorRT Python API 加载序列化 engine；`runtime.backend: tensorrt` 与 ONNX Runtime 的 `runtime.options.providers: trt` 是两条独立路径。SDK 和 HTTP 均使用现有 Model 入口，前后处理由模型架构和处理实现决定。
 
 ## 安装与适用范围
 
@@ -31,6 +31,7 @@ python -m pip check
 
 ```yaml
 model:
+  architecture: yolo11
   name: detector
   path: ../models/detector.engine
 runtime:
@@ -39,7 +40,8 @@ runtime:
     device_id: 0
   warmup: true
 # inputs、outputs 和 batch 可省略。
-# preprocess / postprocess 复用对应模型的有序 Pipeline 配置。
+processing:
+  pipeline: cpu
 ```
 
 `runtime.options` 仅接收非负整数 `device_id`。名称、dtype、声明 shape 从 engine 发现，显式 `inputs` / `outputs` 用于核对或约束动态维。无需在 YAML 声明 profiles、I/O 格式、位置，也不需要转换清单。

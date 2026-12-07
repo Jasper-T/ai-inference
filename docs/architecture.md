@@ -11,8 +11,9 @@ ai_inference/
 ├── engines/             物理推理与引擎生命周期
 ├── inference/           逻辑推理与批次准备/恢复
 ├── processing/          前后处理管道
-│   ├── steps/           预处理、解码、结果处理的步骤注册
-│   └── decoders/        各模型的输出解释算法
+│   ├── ops/             图像和几何操作
+│   ├── preprocessors/   模型输入准备
+│   └── postprocessors/  模型输出解码
 ├── logging.py           日志模板与应用提供的上下文
 ├── service/             可选 HTTP 接口、输入边界与单模型请求准入
 └── visualization/       已有结果的绘制和保存
@@ -26,23 +27,23 @@ ai_inference/
 | `contracts/` | 输入输出数据类型、处理器协议、通用注册与张量边界校验 |
 | `engines/` | 物理 batch 执行、模型 I/O 读取、provider 初始化、共享张量契约解析和 warmup |
 | `inference/` | Batcher 分批/补齐/裁剪/合并；DefaultPredictor 编排 Engine，不实现图像算法 |
-| `processing/pipeline.py` / `context.py` | 步骤编译、连接校验与请求级 Context / Geometry |
-| `processing/steps/` | 通用图像步骤、解码器注册及结果过滤/L2 归一化 |
-| `processing/decoders/` | YOLO、RF-DETR、RT-DETR、YuNet、SFace 的输出算法；SFace 同时提供对齐模板 |
-| `processing/common.py` / `geometry.py` | 图像校验、letterbox、框格式转换、恢复、裁剪和 NMS |
+| `processing/registry.py` / `context.py` | 成对注册处理器、参数校验与逐图 Geometry |
+| `processing/preprocessors/` | 模型固定处理顺序与输入组批 |
+| `processing/postprocessors/` | YOLO、RF-DETR、RT-DETR、YuNet、SFace 的输出算法 |
+| `processing/ops/` | 图像校验、letterbox、框格式转换、恢复、裁剪和 NMS |
 | `logging.py` / `visualization/` | 应用提供的日志上下文，以及消费既有结果的独立 Plotter |
 | `service/` | 四种 HTTP 图片输入、校验/解码、模型执行与响应；通过 `service` extra 安装 HTTP 依赖 |
 | `scripts/`（仓库目录） | 通过显式命令执行模型导出、离线转换、性能测量等开发和部署准备工作 |
 
-`__init__.py` 定义包边界和公开导出；`processing/__init__.py` 还加载内置步骤注册。`py.typed` 标记类型信息，不参与执行。
+`__init__.py` 定义包边界和公开导出；`processing/__init__.py` 还加载内置模型处理器。`py.typed` 标记类型信息，不参与执行。
 
 服务与 SDK 使用统一发行包和版本，但根入口不导入 HTTP 模块；纯 SDK 安装无需 FastAPI/Uvicorn。服务启动入口为 `ai_inference.service.app:app`，详见 [服务说明](service/README.md)。
 
 ## 执行路径与边界
 
-初始化由Model编排：配置校验 → 处理流程编译/Engine加载与契约读取 → 创建Batcher和DefaultPredictor → Engine.warmup → ready。显式提供完整契约和批策略时可先编译处理流程。需要发现 I/O 或解析自动批策略时，先加载产物，再用解析后的契约编译 Pipeline。随后输出原始/解析后元数据和校验后的 batch 摘要；这些日志不代表 warmup 已成功。
+初始化由Model编排：配置校验 → 处理流程编译/Engine加载与契约读取 → 创建Batcher和DefaultPredictor → Engine.warmup → ready。显式提供完整契约和批策略时可先编译处理流程。需要发现 I/O 或解析自动批策略时，先加载产物，再用解析后的契约绑定处理器。随后输出原始/解析后元数据和校验后的 batch 摘要；这些日志不代表 warmup 已成功。
 
-逐请求由Model调用：Preprocessor → 检查逻辑输入 → DefaultPredictor循环执行Batcher.split / Engine.infer / Batcher.trim → Batcher.merge → 检查逻辑输出 → Postprocessor。Engine只处理一个物理batch；Batcher不依赖具体后端，不保存请求累计状态。模型原始输出shape在后处理前检查，Model 和 Pipeline 检查最终结果的类型与数量；自定义处理器负责具体字段的算法契约。
+逐请求由Model调用：Preprocessor → 检查逻辑输入 → DefaultPredictor循环执行Batcher.split / Engine.infer / Batcher.trim → Batcher.merge → 检查逻辑输出 → Postprocessor。Engine只处理一个物理batch；Batcher不依赖具体后端，不保存请求累计状态。模型原始输出shape在后处理前检查，Model 检查最终结果的类型与数量；自定义处理器负责具体字段的算法契约。
 
 公共张量边界仍为CPU NumPy，batch在第一维，补齐要求样本独立；RT-DETR 允许符号候选维度，但批次合并仍要求实际非 batch 维可以拼接，不提供 ragged tensor 支持。
 
@@ -57,10 +58,10 @@ ai_inference/
 | 模块 | 接收与交付 | 状态归属与依赖 |
 | --- | --- | --- |
 | `config.py` | 将 YAML 或调用方提供的配置转换为 `Config`。显式张量字段用于核对或细化模型契约。 | 持有配置结构和通用约束。后端专用选项由对应后端解析和校验。 |
-| `contracts/` | 定义 `PreparedInput`、`RawOutput`、结果类型和处理器协议，提供命名张量的通用校验。 | 可引用配置类型。模型运行库、图像算法和传输协议的规则由各自模块持有。 |
+| `contracts/` | 定义 `InferInput`、`InferOutput`、结果类型和处理器协议，提供命名张量的通用校验。 | 可引用配置类型。模型运行库、图像算法和传输协议的规则由各自模块持有。 |
 | `engines/` | 加载模型产物，发现 I/O 契约，执行一个物理 batch，按名称返回原始 NumPy 张量。 | 后端实例持有会话和执行资源。共享检查复用 `contracts/`，厂商库及设备细节封装在具体后端，按需加载。 |
-| `inference/` | 将 `PreparedInput` 拆为物理批次，按策略补齐，调用 `Engine` 后裁剪并合并为 `RawOutput`。 | 批次和结果属于当前请求。通过 `Engine` 接口执行，`Batcher` 保持对具体后端及其厂商对象的独立。 |
-| `processing/` | 将应用输入转换为 `PreparedInput`，将 `RawOutput` 转换为预测结果。颜色、归一化、几何变换和解码属于这层。 | 流水线持有已编译的步骤，请求数据和几何信息由 `Context` 管理。处理步骤使用张量契约和配置，可以独立运行。 |
+| `inference/` | 将 `InferInput` 拆为物理批次，按策略补齐，调用 `Engine` 后裁剪并合并为 `InferOutput`。 | 批次和结果属于当前请求。通过 `Engine` 接口执行，`Batcher` 保持对具体后端及其厂商对象的独立。 |
+| `processing/` | 将应用输入转换为 `InferInput`，将 `InferOutput` 转换为预测结果。颜色、归一化、几何变换和解码属于这层。 | 处理器按模型架构和实现名称注册，可独立运行。每个请求的几何信息随 InferInput 传递。 |
 | `model.py` / `__init__.py` | `Model` 负责组件初始化及请求阶段的编排。包入口负责公开导出。 | `Model` 持有已初始化的组件。阶段实现各自管理内部状态，HTTP 由独立入口加载。 |
 | `service/` | 将 HTTP 请求转换为 SDK 输入，再将预测结果转换为 HTTP 响应。负责准入、请求限制及服务生命周期。 | 服务进程持有 `Model`，通过 SDK 接口执行推理。模型算法留在 SDK 的处理层。 |
 | `logging.py` / `visualization/` | 日志记录执行事件，绘图消费已有预测结果。 | 各层可调用统一的日志接口。绘图依赖结果契约，独立于模型会话和 HTTP 请求。 |

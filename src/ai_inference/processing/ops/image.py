@@ -59,3 +59,22 @@ def letterbox(
         image, (nw, nh), interpolation=cv2.INTER_LINEAR
     )
     return canvas, ImageTransform((h, w), (nw / w, nh / h), gain, (left, top))
+
+
+def convert_color(image, source, target):
+    return image if source == target else image[..., ::-1]
+
+
+def resize(image, height, width, *, pillow=False):
+    from ai_inference.processing.context import Geometry
+
+    h, w = image.shape[:2]
+    if pillow:
+        from PIL import Image
+
+        pixels = np.asarray(
+            Image.fromarray(image).resize((width, height), Image.Resampling.BILINEAR)
+        )
+    else:
+        pixels = cv2.resize(image, (width, height), interpolation=cv2.INTER_LINEAR)
+    return pixels, Geometry((h, w), scale=(width / w, height / h), gain=None)

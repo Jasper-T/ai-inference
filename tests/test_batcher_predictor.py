@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from ai_inference import Batcher, Config, DefaultPredictor, PreparedInput
+from ai_inference import Batcher, Config, DefaultPredictor, InferInput
 from ai_inference.contracts.execution import BatchCapabilities, ExecutionProfile, ShapeRange
 from ai_inference.engines.base import BaseEngine
 
@@ -24,7 +24,7 @@ class EchoEngine(BaseEngine):
 
 def prepared(count, offset=0):
     x = np.arange(count * 2, dtype=np.float32).reshape(count, 2) + offset
-    return PreparedInput({"x": x}, tuple(range(count)))
+    return InferInput({"x": x}, tuple(range(count)))
 
 
 @pytest.mark.parametrize("dynamic,physical", [(False, [4, 4]), (True, [4, 1])])

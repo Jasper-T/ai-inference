@@ -3,18 +3,17 @@
 Custom processor pairs may define their own per-image metadata. When replacing
 only one processor, preserve the metadata contract of its counterpart. Tensor
 values currently remain CPU NumPy arrays as required by the engine/batching API.
-Processing placement is separate from runtime provider selection; Model rejects
-unimplemented processing devices and per-step plans before engine creation.
+Processor implementation selection is independent of the inference provider.
 """
 
 from typing import Protocol
 
-from ai_inference.contracts.data import ModelInput, PreparedInput, RawOutput, Result
+from ai_inference.contracts.data import InferInput, InferOutput, ModelInput, Result
 
 
 class Preprocessor(Protocol):
-    def __call__(self, images: ModelInput, /) -> PreparedInput: ...
+    def __call__(self, images: ModelInput, /) -> InferInput: ...
 
 
 class Postprocessor(Protocol):
-    def __call__(self, outputs: RawOutput, /) -> list[Result]: ...
+    def __call__(self, outputs: InferOutput, /) -> list[Result]: ...

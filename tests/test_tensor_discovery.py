@@ -8,7 +8,7 @@ from loguru import logger as loguru_logger
 from model_contracts import load_synthetic_config
 from test_ort import fake_ort
 
-from ai_inference import Config, Model, ONNXRuntimeEngine, PreparedInput
+from ai_inference import Config, InferInput, Model, ONNXRuntimeEngine
 from ai_inference.inference.predictor import DefaultPredictor
 
 
@@ -87,7 +87,7 @@ def test_real_ort_discovered_batch_contract(tmp_path, config, mode, batch):
     assert engine.read_tensor_metadata()["inputs"][0].shape == (batch, 2)
     for count in (1, 3, 4, 5):
         x = np.arange(count * 2, dtype=np.float32).reshape(count, 2)
-        prepared = PreparedInput({"x": x}, tuple(range(count)))
+        prepared = InferInput({"x": x}, tuple(range(count)))
         np.testing.assert_array_equal(
             DefaultPredictor(engine, engine.config)(prepared).tensors["y"], x
         )

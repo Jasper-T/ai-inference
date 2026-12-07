@@ -62,7 +62,7 @@ def main():
             model = Model(Config.model_validate(data))
             source = (
                 cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-                if data["preprocess"].get("source_color", "BGR") == "RGB"
+                if data["processing"].get("preprocess", {}).get("source_color", "BGR") == "RGB"
                 else image
             )
             if name == "sface" and (faces is None or not len(faces.boxes)):

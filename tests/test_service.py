@@ -30,10 +30,10 @@ class FakeModel:
     def __init__(self, path):
         type(self).instances += 1
         self.calls = []
+        self.preprocessor = SimpleNamespace(source_color="BGR")
         self.config = SimpleNamespace(
             model=SimpleNamespace(name="test"),
             runtime=SimpleNamespace(backend="fake", batch=SimpleNamespace(model_dump=lambda: {})),
-            preprocess={"source_color": "BGR", "steps": []},
             inputs=(),
             outputs=(),
         )
@@ -480,7 +480,7 @@ def test_invalid_keypoints_rejected_before_model(source, face, image, monkeypatc
     def factory(path):
         model = FakeModel(path)
         if face:
-            model.config.preprocess["steps"] = [{"face_align": {"aligned_input": False}}]
+            model.preprocessor = SimpleNamespace(accepts_keypoints=True, requires_keypoints=True)
         return model
 
     app = create_app(Settings(model_config_path="unused"), model_factory=factory)
@@ -498,7 +498,7 @@ def test_invalid_keypoints_rejected_before_model(source, face, image, monkeypatc
 def test_face_batch_validation_is_atomic_and_aligned_crops_are_checked(image):
     def factory(path):
         model = FakeModel(path)
-        model.config.preprocess["steps"] = [{"face_align": {"aligned_input": True}}]
+        model.preprocessor = SimpleNamespace(accepts_keypoints=True, requires_keypoints=False)
         return model
 
     app = create_app(Settings(model_config_path="unused"), model_factory=factory)
@@ -548,7 +548,7 @@ def test_face_metadata_and_required_points(image, monkeypatch):
 
     def factory(path):
         model = FakeModel(path)
-        model.config.preprocess["steps"] = [{"face_align": {"aligned_input": False}}]
+        model.preprocessor = SimpleNamespace(accepts_keypoints=True, requires_keypoints=True)
 
         def predict(images):
             seen.extend(images)

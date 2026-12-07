@@ -6,20 +6,20 @@ import cv2
 import numpy as np
 import pytest
 from model_contracts import load_synthetic_config
-from pipeline_helpers import options, pipelines
+from pipeline_helpers import pipelines
 
 from ai_inference import (
     Config,
     EngineRegistry,
     FaceInput,
     FeaturePrediction,
+    InferOutput,
     Model,
     Prediction,
-    RawOutput,
     Result,
 )
 from ai_inference.engines.base import BaseEngine
-from ai_inference.processing.decoders.sface import TARGET_POINTS, align_face
+from ai_inference.processing.ops.face import TARGET_POINTS, align_face
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,8 +33,7 @@ def cfg(name):
     )
     data = load_synthetic_config(path).model_dump()
     data["runtime"]["warmup"] = True  # Exercise warmup independently of demo defaults.
-    data["preprocess"]["source_color"] = "RGB"
-    options(data, "color")["source"] = "RGB"  # color must agree with the source contract
+    data["processing"]["preprocess"]["source_color"] = "RGB"
     return Config.model_validate(data)
 
 
@@ -71,34 +70,33 @@ def test_rtdetr_pixels_sizes_and_original_boxes():
     t["scores"][0, :3] = [0.8, 0.9, 0.2]
     t["labels"][0, 1] = 1
     t["boxes"][0, 0] = [10, 20, 60, 80]
-    result = a.postprocess(RawOutput(t, p))[0]
+    result = a.postprocess(InferOutput(t, p))[0]
     np.testing.assert_array_equal(result.boxes, [[10, 20, 60, 80], [0, 0, 0, 0]])
     assert result.class_ids.tolist() == [0, 1]
 
 
 def test_rtdetr_padding_rejected_before_engine(monkeypatch):
     data = cfg("rtdetr").model_dump()
-    options(data, "resize").update(width=320, height=320)
-    data["preprocess"]["steps"].insert(2, {"padding": {"width": 640, "height": 640}})
+    data["processing"]["postprocess"]["padding"] = True
 
     def unexpected(*args):
         pytest.fail("invalid geometry must not allocate an engine")
 
     monkeypatch.setattr(EngineRegistry, "create", unexpected)
-    with pytest.raises(ValueError, match="direct resize without padding"):
+    with pytest.raises(ValueError, match="Extra inputs"):
         Model(Config.model_validate(data))
 
 
 def test_rtdetr_rejects_injected_padded_metadata():
     from dataclasses import replace
 
-    from ai_inference import PreparedInput
+    from ai_inference import InferInput
 
     c, a = pair("rtdetr")
     p = a.preprocess(np.zeros((80, 100, 3), np.uint8))
-    padded = PreparedInput(p.tensors, (replace(p.metadata[0], padding=(10, 20)),))
+    padded = InferInput(p.tensors, (replace(p.metadata[0], padding=(10, 20)),))
     with pytest.raises(ValueError, match="direct resize without padding"):
-        a.postprocess(RawOutput(raw(c, p), padded))
+        a.postprocess(InferOutput(raw(c, p), padded))
 
 
 @pytest.mark.parametrize("mutation", ["nan", "label", "reversed", "score"])
@@ -115,7 +113,7 @@ def test_rtdetr_invalid_outputs(mutation):
     if mutation == "score":
         t["scores"][0, 0] = 1.1
     with pytest.raises(ValueError):
-        a.postprocess(RawOutput(t, p))
+        a.postprocess(InferOutput(t, p))
 
 
 def test_yunet_bgr_raw_pixels_decode_and_nms():
@@ -128,7 +126,7 @@ def test_yunet_bgr_raw_pixels_decode_and_nms():
         t[f"cls_{stride}"][0, index, 0] = 1
         t[f"obj_{stride}"][0, index, 0] = 0.81
         t[f"bbox_{stride}"][0, index] = [0, 0, 0, 0]
-    result = a.postprocess(RawOutput(t, p))[0]
+    result = a.postprocess(InferOutput(t, p))[0]
     assert result.keypoints.shape == (3, 5, 2)
     np.testing.assert_allclose(result.boxes[0], [5, 12, 7, 20])
     np.testing.assert_allclose(result.keypoints[0], [[6, 16]] * 5)
@@ -143,18 +141,18 @@ def test_yunet_bgr_raw_pixels_decode_and_nms():
             np.log(16 / stride),
             np.log(16 / stride),
         ]
-    assert len(a.postprocess(RawOutput(t, p))[0].boxes) == 1
+    assert len(a.postprocess(InferOutput(t, p))[0].boxes) == 1
 
 
 def test_yunet_empty_and_nonfinite():
     c, a = pair("yunet_2023")
     p = a.preprocess(np.zeros((320, 320, 3), np.uint8))
     t = raw(c, p)
-    result = a.postprocess(RawOutput(t, p))[0]
+    result = a.postprocess(InferOutput(t, p))[0]
     assert result.boxes.shape == (0, 4) and result.keypoints.shape == (0, 5, 2)
     t["kps_8"][0, 0, 0] = np.nan
     with pytest.raises(ValueError):
-        a.postprocess(RawOutput(t, p))
+        a.postprocess(InferOutput(t, p))
 
 
 def test_sface_alignment_raw_pixels_and_features():
@@ -164,7 +162,7 @@ def test_sface_alignment_raw_pixels_and_features():
     np.testing.assert_array_equal(p.tensors["data"][0, :, 50, 50], [250, 120, 10])
     t = raw(c, p)
     t["fc1"][0, :2] = [3, 4]
-    result = a.postprocess(RawOutput(t, p))[0]
+    result = a.postprocess(InferOutput(t, p))[0]
     assert isinstance(result, FeaturePrediction)
     np.testing.assert_allclose(result.embedding[:2], [0.6, 0.8])
     assert result.embedding.dtype == np.float32
@@ -174,10 +172,10 @@ def test_sface_alignment_raw_pixels_and_features():
         a.preprocess(FaceInput(image, np.zeros((5, 2))))
     t["fc1"][:] = 0
     with pytest.raises(ValueError):
-        a.postprocess(RawOutput(t, p))
+        a.postprocess(InferOutput(t, p))
     t["fc1"][0, 0] = np.inf
     with pytest.raises(ValueError):
-        a.postprocess(RawOutput(t, p))
+        a.postprocess(InferOutput(t, p))
 
 
 def test_similarity_alignment_transformed_landmarks():
@@ -246,7 +244,7 @@ def test_model_batch_warmup_and_empty(name, mode):
 def test_yaml_disallows_script_settings():
     c = cfg("sface_2021")
     d = c.model_dump()
-    d["preprocess"]["script"] = "anything.py"
+    d["processing"]["postprocess"]["script"] = "anything.py"
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(d))
 
@@ -355,15 +353,14 @@ def test_yunet_coordinate_overflow_rejected():
     t["obj_8"][0, 0, 0] = 1
     t["kps_8"][0, 0, :] = np.finfo(np.float32).max
     with pytest.raises(ValueError, match="float32 range"):
-        a.postprocess(RawOutput(t, p))
+        a.postprocess(InferOutput(t, p))
 
 
 def test_sface_aligned_crop_opt_in():
     c = cfg("sface_2021")
     d = c.model_dump()
-    options(d, "face_align").update(aligned_input=True)
-    d["preprocess"]["source_color"] = "BGR"
-    options(d, "color")["source"] = "BGR"
+    d["processing"]["preprocess"].update(aligned_input=True)
+    d["processing"]["preprocess"]["source_color"] = "BGR"
     a = pipelines(Config.model_validate(d))
     crop = np.full((112, 112, 3), [10, 20, 30], np.uint8)
     np.testing.assert_array_equal(a.preprocess(crop).tensors["data"][0, :, 0, 0], [30, 20, 10])
@@ -375,29 +372,22 @@ def test_yunet_matches_official_2023mar_static_contract():
     c = cfg("yunet_2023")
     assert c.inputs is not None and c.outputs is not None
     assert c.inputs[0].shape == (1, 3, 640, 640)
-    assert options(c, "resize")["height"] == options(c, "resize")["width"] == 640
     for spec in c.outputs:
         assert spec.shape is not None
         stride = int(spec.name.rsplit("_", 1)[1])
         assert spec.shape[1] == (640 // stride) ** 2
 
 
-@pytest.mark.parametrize("backend,pixel", [("pillow", 126), ("opencv", 96), (None, 126)])
-def test_rtdetr_antialias_downsample_contract(backend, pixel):
+def test_rtdetr_antialias_downsample_contract():
     # Fixed checkerboard golden: official PIL bilinear antialias vs OpenCV.
     c = cfg("rtdetr")
     d = c.model_dump()
-    options(d, "resize").update(height=2, width=2)
-    if backend is None:
-        options(d, "resize").update(backend="pillow")
-    else:
-        options(d, "resize")["backend"] = backend
     d["inputs"][0]["shape"] = (1, 3, 2, 2)
     a = pipelines(Config.model_validate(d))
     checker = (np.indices((5, 5)).sum(0) % 2 * 255).astype(np.uint8)
     image = np.repeat(checker[:, :, None], 3, axis=2)
     p = a.preprocess(image)
-    np.testing.assert_allclose(p.tensors["images"], pixel / 255, atol=1e-7)
+    np.testing.assert_allclose(p.tensors["images"], 126 / 255, atol=1e-7)
     np.testing.assert_array_equal(p.tensors["orig_target_sizes"], [[5, 5]])
     assert p.metadata[0].original_shape == (5, 5)
 
@@ -407,6 +397,6 @@ def test_rtdetr_antialias_downsample_contract(backend, pixel):
 def test_num_classes_requires_positive_integer(family, count):
     c = cfg(family)
     d = c.model_dump()
-    next(iter(d["postprocess"]["steps"][0].values()))["num_classes"] = count
+    d["processing"]["postprocess"]["num_classes"] = count
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(d))

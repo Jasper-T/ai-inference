@@ -9,7 +9,7 @@ from types import ModuleType, SimpleNamespace
 import numpy as np
 import pytest
 
-from ai_inference import Config, DefaultPredictor, PreparedInput, TensorRTEngine
+from ai_inference import Config, DefaultPredictor, InferInput, TensorRTEngine
 from ai_inference.engines._cuda import CudaBuffer, CudaResources
 
 
@@ -204,10 +204,9 @@ def backend(monkeypatch, tmp_path):
     def create(**runtime):
         return TensorRTEngine(
             Config(
-                model={"name": "test", "path": path},
+                processing={"pipeline": "cpu"},
+                model={"architecture": "yolo11", "name": "test", "path": path},
                 runtime={"backend": "tensorrt", **runtime},
-                preprocess={"steps": []},
-                postprocess={"steps": []},
             )
         )
 
@@ -216,7 +215,7 @@ def backend(monkeypatch, tmp_path):
 
 def request(count):
     values = np.arange(count * 2, dtype=np.float32).reshape(count, 2)
-    return PreparedInput({"x": values}, tuple(range(count)))
+    return InferInput({"x": values}, tuple(range(count)))
 
 
 def test_native_dynamic_minimum_batch_warmup_and_tail(backend):

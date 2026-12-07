@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from ai_inference.config import Config
-from ai_inference.contracts.data import PreparedInput, RawOutput
+from ai_inference.contracts.data import InferInput, InferOutput
 from ai_inference.contracts.execution import BatchCapabilities
 from ai_inference.contracts.validation import validate_tensors
 from ai_inference.logging import log_event
@@ -45,7 +45,7 @@ class Batcher:
         if config.runtime.batch.mode == "auto":
             raise ValueError("Batcher requires a resolved batch policy")
 
-    def _counts(self, prepared: PreparedInput) -> list[tuple[int, int]]:
+    def _counts(self, prepared: InferInput) -> list[tuple[int, int]]:
         policy = self.config.runtime.batch
         bounds = ((1, policy.size),)
         if self.capabilities is not None and prepared.count:
@@ -75,7 +75,7 @@ class Batcher:
             remaining -= valid
         return counts
 
-    def split(self, prepared: PreparedInput) -> Iterator[BatchChunk]:
+    def split(self, prepared: InferInput) -> Iterator[BatchChunk]:
         """Validate logical inputs, then yield contiguous, optionally padded feeds."""
         validate_tensors(prepared.tensors, self.config.inputs, prepared.count)
         policy = self.config.runtime.batch
@@ -117,9 +117,7 @@ class Batcher:
             raise ValueError("Batcher requires a resolved output tensor contract")
         return {spec.name: outputs[spec.name][: chunk.valid_count].copy() for spec in specs}
 
-    def merge(
-        self, parts: Iterable[Mapping[str, np.ndarray]], prepared: PreparedInput
-    ) -> RawOutput:
+    def merge(self, parts: Iterable[Mapping[str, np.ndarray]], prepared: InferInput) -> InferOutput:
         """Merge ordered, already trimmed parts and preserve request metadata."""
         pieces = list(parts)
         specs = self.config.outputs
@@ -147,4 +145,4 @@ class Batcher:
                 s.name: np.concatenate([part[s.name] for part in pieces], axis=0) for s in specs
             }
         validate_tensors(tensors, self.config.outputs, prepared.count)
-        return RawOutput(tensors, prepared)
+        return InferOutput(tensors, prepared)

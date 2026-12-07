@@ -54,8 +54,8 @@ def main():
     config = Config.model_validate(data)
     from processing_reference import reference_settings
 
-    pre_settings, post_settings = reference_settings(config, "yolo")
     model = Model(config)
+    pre_settings, post_settings = reference_settings(model.config, "yolo")
     inputs, outputs = model.config.inputs, model.config.outputs
     if inputs is None or outputs is None:
         raise ValueError("model tensor contract must be resolved before verification")

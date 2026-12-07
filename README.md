@@ -1,8 +1,8 @@
 # ai-inference
 
-通用 Python 模型推理 SDK，通过有序 Pipeline 执行前后处理，Engine 执行模型，Batcher 负责分批、补齐和结果合并。发行包名为 `ai-inference`，Python 导入名为 `ai_inference`。
+通用 Python 模型推理 SDK，按模型架构选择配套的前后处理器，Engine 执行模型，Batcher 负责分批、补齐和结果合并。发行包名为 `ai-inference`，Python 导入名为 `ai_inference`。
 
-支持 ONNX Runtime 和静态 Ascend OM，提供 RF-DETR、YOLOv8 / YOLO11、RT-DETR、YuNet 和 SFace 的处理步骤。当前源码新增 [原生 TensorRT](docs/tensorrt.md)，变更见 [Unreleased](CHANGELOG.md#unreleased)。检测结果可包含关键点和掩码；当前没有内置分割模型。HTTP 接口由可选的 [service](docs/service/README.md) 模块提供，与 SDK 使用同一发行包及版本；通过 `service` extra 安装 HTTP 依赖。
+支持 ONNX Runtime 和静态 Ascend OM，提供 RF-DETR、YOLOv8 / YOLO11、RT-DETR、YuNet 和 SFace 的前后处理器。当前源码新增 [原生 TensorRT](docs/tensorrt.md)，变更见 [Unreleased](CHANGELOG.md#unreleased)。检测结果可包含关键点和掩码；当前没有内置分割模型。HTTP 接口由可选的 [service](docs/service/README.md) 模块提供，与 SDK 使用同一发行包及版本；通过 `service` extra 安装 HTTP 依赖。
 
 ## 安装
 
@@ -62,7 +62,7 @@ results = model.predict([image, image])  # 与输入顺序一致
 
 检测结果为 `list[Prediction]`，空输入返回空列表。框为 float32 `[K,4]` 原图像素 xyxy；分数为 `[K]`，类别 ID 为 int64，`original_shape` 为 `(H,W)`。可选关键点为 `[K,P,2]` 原图 xy，掩码为 `[K,H,W]`。
 
-也可分步执行，`RawOutput` 携带当前请求的预处理元数据：
+也可分步执行，`InferOutput` 携带当前请求的预处理元数据：
 
 ```python
 prepared = model.preprocess([image, image])
@@ -85,7 +85,7 @@ if len(faces.boxes):
     print(feature.embedding)  # float32 [D]，默认 L2 归一化
 ```
 
-已经对齐的 112×112 裁剪须在 `face_align` 步骤中显式配置 `aligned_input: true`。人脸质量评估、人员关联和特征库检索由应用实现。模型输入契约见 [配置说明](docs/configuration.md#结果人脸输入与扩展模型契约)。
+已经对齐的 112×112 裁剪须在 `processing.preprocess` 中配置 `aligned_input: true`。人脸质量评估、人员关联和特征库检索由应用实现。模型输入契约见 [配置说明](docs/configuration.md#结果人脸输入与扩展模型契约)。
 
 ## 配置与失败行为
 
@@ -100,7 +100,7 @@ if len(faces.boxes):
 
 ONNX 示例默认使用 CPU 和 BGR 图像。ONNX Runtime 的 CPU / CUDA / TensorRT providers 共用模型契约，通过 `runtime.options.providers` 选择 `cpu`、`cuda`、`trt` 或有序列表 `[trt, cuda, cpu]`。单项严格使用指定后端；列表允许按序初始化降级和算子回退，执行失败直接抛错。原生 TensorRT 使用 `runtime.backend: tensorrt` 加载序列化 engine，安装、批策略、转换工具及资源关闭见 [原生 TensorRT](docs/tensorrt.md)。
 
-相对模型路径以 YAML 所在目录解析。内置后端读取模型输入输出的实际名称、dtype 和 shape，YAML 中的 `inputs` / `outputs` 可作为约束。预后处理步骤仍须显式配置并匹配模型契约。默认执行 3 次引擎 warmup，可用 `runtime.warmup` / `warmup_runs` 调整。
+相对模型路径以 YAML 所在目录解析。内置后端读取模型输入输出的实际名称、dtype 和 shape，YAML 中的 `inputs` / `outputs` 可作为约束。`model.architecture` 和必填的 `processing.pipeline` 选择配套处理器；参数分别放入 `processing.preprocess` 和 `processing.postprocess`。默认执行 3 次引擎 warmup，可用 `runtime.warmup` / `warmup_runs` 调整。
 
 模型使用完毕后可调用 `model.close()`，也可用 `with Model(...) as model` 在退出作用域时释放资源。关闭会等待已开始的模型操作完成。
 
@@ -147,10 +147,10 @@ uv build --build-constraint .github/build-constraints.txt
 - [CHANGELOG](CHANGELOG.md)：版本变化与升级迁移。
 - [模型下载](docs/model-downloads.md)：各配置对应的官方权重、ONNX 文件与导出方式。
 - [模块边界与演进约定](docs/architecture.md)：组件职责与执行边界。
-- [可组合处理管道](docs/pipeline.md)：步骤、Context、几何信息与设备策略。
+- [模型前后处理](docs/pipeline.md)：模型架构、可选实现与几何信息。
 - [配置与模型契约](docs/configuration.md)：张量、batch 和运行时选项。
 - [原生 TensorRT](docs/tensorrt.md)：CUDA 12 安装、模型转换、批策略和资源关闭。
-- [处理器与扩展](docs/extension.md)：自定义步骤、处理器、Engine 和 Predictor。
+- [处理器与扩展](docs/extension.md)：自定义处理器、Engine 和 Predictor。
 - [日志与性能测量](docs/logging-and-benchmark.md)：日志上下文与 benchmark。
 - [测试与复现](docs/testing.md)：自动化测试、真实模型导出与参考对照。
 

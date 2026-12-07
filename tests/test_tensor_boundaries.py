@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from loguru import logger
 
-from ai_inference import Model, PreparedInput, RawOutput
+from ai_inference import InferInput, InferOutput, Model
 from ai_inference.config import TensorSpec
 from ai_inference.contracts.validation import validate_tensors
 from ai_inference.engines.base import BaseEngine
@@ -59,7 +59,7 @@ def model(config, monkeypatch):
     ],
 )
 def test_custom_preprocessor_rejected_before_inference(model, tensors, caplog):
-    model.preprocessor = lambda images: PreparedInput(tensors, (object(),))
+    model.preprocessor = lambda images: InferInput(tensors, (object(),))
     with pytest.raises(ValueError):
         model.predict(np.zeros((10, 20, 3), np.uint8))
     assert model.engine.calls == []
@@ -67,7 +67,7 @@ def test_custom_preprocessor_rejected_before_inference(model, tensors, caplog):
 
 
 def test_external_prepared_rejected_before_backend(model, caplog):
-    malformed = PreparedInput({"input": np.zeros((1, 3, 20, 20), np.float32)}, (object(),))
+    malformed = InferInput({"input": np.zeros((1, 3, 20, 20), np.float32)}, (object(),))
     with pytest.raises(ValueError):
         model.infer(malformed)
     assert model.engine.calls == []
@@ -87,7 +87,7 @@ def test_invalid_output_rejected_before_custom_postprocessor(model, malformed, c
     called = []
     model.postprocessor = lambda raw: called.append(raw)
     with pytest.raises(ValueError):
-        model.postprocess(RawOutput(malformed, prepared))
+        model.postprocess(InferOutput(malformed, prepared))
     assert called == []
     assert [r.failed_stage for r in caplog.records if hasattr(r, "failed_stage")] == ["postprocess"]
 
@@ -96,7 +96,7 @@ def test_custom_predictor_invalid_output_rejected_at_predict_boundary(model, cap
     prepared = model.preprocess(np.zeros((10, 20, 3), np.uint8))
     malformed = output_tensors(1)
     malformed["dets"] = np.zeros((1, 300, 5), np.float32)
-    model.predictor = lambda prepared: RawOutput(malformed, prepared)
+    model.predictor = lambda prepared: InferOutput(malformed, prepared)
     with pytest.raises(ValueError):
         model.infer(prepared)
     assert [r.failed_stage for r in caplog.records if hasattr(r, "failed_stage")] == ["predict"]

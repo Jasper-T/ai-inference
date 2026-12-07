@@ -1,14 +1,7 @@
-"""SFace 2021dec: five-point similarity alignment, RGB raw float pixels."""
-
 import cv2
 import numpy as np
-from pydantic import Field
 
-from ai_inference.config import Section
-from ai_inference.contracts.data import FeaturePrediction
-from ai_inference.contracts.validation import validate_tensors
-from ai_inference.processing.common import image_list
-from ai_inference.processing.context import Geometry
+from ai_inference.processing.ops.image import image_list
 
 TARGET_POINTS = np.array(
     [
@@ -20,11 +13,6 @@ TARGET_POINTS = np.array(
     ],
     dtype=np.float64,
 )
-
-
-class Options(Section):
-    output_name: str = "fc1"
-    dimensions: int = Field(default=128, gt=0, strict=True)
 
 
 def alignment_matrix(keypoints):
@@ -57,24 +45,3 @@ def align_face(image, keypoints):
         flags=cv2.INTER_LINEAR,
         borderMode=cv2.BORDER_CONSTANT,
     )
-
-
-class Decoder:
-    def __init__(self, config, options: Options):
-        self.config = config
-        self.options = options
-
-    def __call__(self, outputs):
-        validate_tensors(outputs.tensors, self.config.outputs, outputs.prepared.count)
-        features = outputs.tensors[self.options.output_name]
-        if not np.isfinite(features).all():
-            raise ValueError("nonfinite SFace feature")
-        norms = np.linalg.norm(features.astype(np.float64), axis=1)
-        if (norms <= 0).any():
-            raise ValueError("zero SFace feature")
-        if any(not isinstance(meta, Geometry) for meta in outputs.prepared.metadata):
-            raise ValueError("SFace requires Geometry metadata")
-        return [
-            FeaturePrediction(v.copy(), meta.original_shape)
-            for v, meta in zip(features, outputs.prepared.metadata)
-        ]

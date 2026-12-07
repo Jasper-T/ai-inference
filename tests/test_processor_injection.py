@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from ai_inference import BaseEngine, EngineRegistry, Model, Prediction, PreparedInput, Result
+from ai_inference import BaseEngine, EngineRegistry, InferInput, Model, Prediction, Result
 
 
 @pytest.mark.parametrize("results", [[], [object()], (object(),), None])
@@ -11,9 +11,9 @@ def test_custom_postprocessor_rejects_invalid_results(config, monkeypatch, resul
     monkeypatch.setattr(EngineRegistry, "create", lambda backend, config: BaseEngine(config))
     model = Model(config, postprocessor=lambda raw: results)
     prepared = model.preprocess(np.zeros((10, 10, 3), np.uint8))
-    from ai_inference import RawOutput
+    from ai_inference import InferOutput
 
-    raw = RawOutput(
+    raw = InferOutput(
         {
             "dets": np.zeros((1, 300, 4), np.float32),
             "labels": np.zeros((1, 300, 2), np.float32),
@@ -39,7 +39,7 @@ def test_model_custom_pair_and_metadata(config, monkeypatch):
     monkeypatch.setattr(EngineRegistry, "create", lambda backend, config: Engine(config))
 
     def pre(images):
-        return PreparedInput(
+        return InferInput(
             {"input": np.zeros((len(images), 3, 560, 560), np.float32)},
             tuple({"index": i} for i in range(len(images))),
         )
@@ -68,7 +68,7 @@ def test_falsey_injected_processor_is_retained(config, monkeypatch):
             return False
 
         def __call__(self, images):
-            return PreparedInput({}, ())
+            return InferInput({}, ())
 
     pre = FalseyPreprocessor()
 

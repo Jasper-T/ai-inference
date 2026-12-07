@@ -23,7 +23,7 @@
 
 `examples/`只保留最小逐模型调用；`tests/`负责pytest/CI中的边界、异常和回归检查。test.py 是自动化测试的便捷入口。
 
-processing_reference.py仅供参考对照脚本读取标准步骤参数，实际请求仍通过Model执行配置管道；自定义管道需要自己的参考契约。
+processing_reference.py仅供参考对照脚本读取内置 CPU 实现的参数，实际请求仍通过Model执行配置管道；自定义管道需要自己的参考契约。
 
 ## 独立性能测量
 

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from pipeline_helpers import pipelines
 
-from ai_inference import BaseEngine, Config, EngineRegistry, Model, Prediction, PreparedInput
+from ai_inference import BaseEngine, Config, EngineRegistry, InferInput, Model, Prediction
 from ai_inference.contracts.registry import Registry
 from ai_inference.inference.predictor import DefaultPredictor
 
@@ -101,7 +101,7 @@ def test_multiple_inputs_and_output_buffer_reuse(config):
             return {"sum": self.buffer}
 
     x = np.arange(7).reshape(7, 1)
-    prepared = PreparedInput({"a": x.astype(np.float32), "b": x.astype(np.int64)}, tuple(range(7)))
+    prepared = InferInput({"a": x.astype(np.float32), "b": x.astype(np.int64)}, tuple(range(7)))
     raw = DefaultPredictor(MultiEngine(config), config)(prepared)
     np.testing.assert_array_equal(raw.tensors["sum"], x * 2)
 
@@ -125,7 +125,7 @@ def test_contract_validation(config):
     prep = pipelines(config).preprocess(np.zeros((3, 3, 3), np.uint8))
     with pytest.raises(ValueError):
         DefaultPredictor(Recorder(config), config)(
-            PreparedInput({"wrong": prep.tensors["input"]}, prep.metadata)
+            InferInput({"wrong": prep.tensors["input"]}, prep.metadata)
         )
 
     class BadEngine(BaseEngine):

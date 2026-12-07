@@ -6,7 +6,7 @@ from threading import Lock
 import numpy as np
 
 from ai_inference import FaceInput, FeaturePrediction, Model, Prediction
-from ai_inference.processing.decoders.sface import alignment_matrix
+from ai_inference.processing.ops.face import alignment_matrix
 
 from .inputs import InputError, decode_image
 from .schemas import ImageMetadata, PredictionResponse, PredictResponse
@@ -28,16 +28,11 @@ class Runtime:
             raise
 
     def _configure(self):
-        declared_color = self.model.config.preprocess.get("source_color", "BGR")
-        if declared_color != self.settings.input_color:
-            raise ValueError("Service input_color must match model preprocess.source_color")
-        self.requires_keypoints = any(
-            "face_align" in step and not step["face_align"].get("aligned_input", False)
-            for step in self.model.config.preprocess["steps"]
-        )
-        self.accepts_keypoints = any(
-            "face_align" in step for step in self.model.config.preprocess["steps"]
-        )
+        processor = self.model.preprocessor
+        if getattr(processor, "source_color", "BGR") != self.settings.input_color:
+            raise ValueError("Service input_color must match the preprocessor source_color")
+        self.requires_keypoints = getattr(processor, "requires_keypoints", False)
+        self.accepts_keypoints = getattr(processor, "accepts_keypoints", False)
 
     def close(self):
         with self.lock:

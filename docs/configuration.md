@@ -6,14 +6,14 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `model` | 模型名称、路径 |
+| `model` | 名称、architecture 和路径 |
 | `runtime` | 公共字段：`backend`、`batch`、`options`、`warmup`、`warmup_runs` |
 | `runtime.options` | 对应 Engine 的专有参数，由该 Engine 严格校验 |
 | `inputs` / `outputs` | ONNX / OM / 原生 TensorRT 均可省略，默认读取模型；显式提供时作为预期约束。自定义后端默认仍须提供完整契约 |
-| `preprocess` / `postprocess` | 有序steps与设备；平铺配置不再支持 |
+| `processing` | 必填 pipeline，可选 preprocess / postprocess 参数 |
 
 YAML 相对路径以 YAML 所在目录为基准；直接构造 `Config` 时，相对模型路径以进程工作目录为基准。
-内置后端加载模型后自动读取输入输出的名称、dtype、shape，用于预处理检查、解码器检查、warmup 和推理校验。`Model.config` 和 `Model.engine.config` 保存解析后的完整契约；原始配置对象不被修改。`preprocess` / `postprocess` 的处理步骤仍须显式配置，不根据 shape 猜测颜色、归一化或输出含义。
+内置后端加载模型后自动读取输入输出的名称、dtype、shape，用于预处理检查、解码器检查、warmup 和推理校验。`Model.config` 和 `Model.engine.config` 保存解析后的完整契约；原始配置对象不被修改。配套处理器由模型架构和已注册的实现名确定。
 
 可以完全省略 `inputs` / `outputs`，也可以只提供其中一侧；提供某一侧时，名称列表须覆盖该侧所有模型张量，`dtype` 和 `shape` 可分别省略，例如：
 
@@ -26,7 +26,7 @@ inputs:
 
 显式配置的名称、dtype、rank 和固定维度不一致时，加载失败。固定模式下，模型的符号 batch 由 `runtime.batch.size` 约束；其余符号维度转换为 `null`；显式配置的具体尺寸可约束模型的符号维度，并在运行时继续校验。无法确定的非 batch 尺寸仍可能需要显式约束，以满足内置解码器或 warmup 的要求。ONNX / OM 批处理策略仍由 `runtime.batch` 配置，不自动推断。原生 TensorRT 可从产物推导省略的批策略，并由 Batcher 将动态尾批补齐到 profile 下限，详见 [原生 TensorRT](tensorrt.md)。
 
-加载模型后，引擎通过 `read_tensor_metadata()` 读取实际张量信息；`Model` 调用引擎的日志方法，通过 Loguru 在 INFO 级别记录每个输入输出的实际名称、dtype、原始 shape（包含符号维度）和解析后采用的 resolved_shape。模型契约与 Pipeline 校验通过后，还会打印采用的 batch mode、size、size_role 和有效 padding 策略。默认输出到终端，也可指定应用的 Loguru logger：
+加载模型后，引擎通过 `read_tensor_metadata()` 读取实际张量信息；`Model` 调用引擎的日志方法，通过 Loguru 在 INFO 级别记录每个输入输出的实际名称、dtype、原始 shape（包含符号维度）和解析后采用的 resolved_shape。模型契约与 处理器校验通过后，还会打印采用的 batch mode、size、size_role 和有效 padding 策略。默认输出到终端，也可指定应用的 Loguru logger：
 
 ```python
 from loguru import logger
@@ -233,7 +233,7 @@ OpenCV 前后处理仍在 CPU 执行。目标设备应单独验证 provider 初�
 
 ## RF-DETR
 
-解码步骤 `rfdetr_decode`。示例配置采用：
+RF-DETR 解码器。示例配置采用：
 
 | 项目 | 契约 |
 | --- | --- |
@@ -244,12 +244,12 @@ OpenCV 前后处理仍在 CPU 执行。目标设备应单独验证 provider 初�
 
 默认直接 resize、BGR→RGB、ImageNet 归一化；后处理 sigmoid、每个 query 取最高分类、按统一的 `threshold`（默认 0.4）过滤，不做 NMS。
 业务层可根据返回的类别和分数进一步筛选；SDK 的 `threshold` 应不高于业务所需的最低阈值，已过滤的结果无法恢复。
-resize步骤设置keep_ratio:true并后接padding可改为等比补边；`integer_boxes` 控制坐标截断，`clip_boxes` 控制越界裁剪。
+`integer_boxes` 控制坐标截断，`clip_boxes` 控制越界裁剪。
 Nano 示例关闭整数截断、开启裁剪，输出框 dtype 为 float32。
 
 ## YOLOv8 / YOLO11
 
-解码步骤yolo_decode支持YOLOv8/YOLO11 detect模型的nms=False导出。
+内置处理器支持YOLOv8/YOLO11 detect模型的nms=False导出。
 
 | 项目 | 契约 |
 | --- | --- |
@@ -266,7 +266,7 @@ Nano 示例关闭整数截断、开启裁剪，输出框 dtype 为 float32。
 `agnostic_nms: true` 开启跨类别抑制；`max_nms` 限制进入 NMS 的候选数。
 不支持内置 NMS 输出、YOLOv5 objectness 格式、分割、姿态和旋转框模型。
 
-YOLO的yolo_decode参数output_name 可省略，默认使用 `outputs[0].name`；显式填写时必须与其一致。
+YOLO 的 `processing.postprocess.output_name` 可省略，默认使用 `outputs[0].name`；显式填写时必须与其一致。
 RF-DETR 保留 `boxes_name` / `logits_name`，用于区分两个输出的语义。
 两种模型均保留置信度 **大于或等于** 阈值的候选；NMS 仍在 IoU **大于** 阈值时抑制。
 
@@ -281,9 +281,9 @@ ORT 专有参数统一放在 `runtime.options`，由 ONNXRuntimeOptions 严格�
 
 检测模型仍返回 `list[Prediction]`。可选 `keypoints` 为 float32 `[K,P,2]` 原图 xy 坐标，`masks` 为 `[K,H,W]` 原图大小的实例掩码；没有对应结果时为 None。空人脸检测的关键点形状为 `[0,5,2]`。掩码由自定义后处理器填充，具体 dtype、类别与阈值由该处理器定义，当前没有内置分割模型。
 
-SFace 返回 `list[FeaturePrediction]`，每项包含 float32 `[D]` 的 `embedding` 和输入原图的 `original_shape`。默认 L2 归一化，零向量与非有限向量报错。`Model` 与 Postprocessor 公共契约使用 `Result = Prediction | FeaturePrediction`，保持同一 PreparedInput/RawOutput、批处理与 warmup 路径。
+SFace 返回 `list[FeaturePrediction]`，每项包含 float32 `[D]` 的 `embedding` 和输入原图的 `original_shape`。默认 L2 归一化，零向量与非有限向量报错。`Model` 与 Postprocessor 公共契约使用 `Result = Prediction | FeaturePrediction`，保持同一 InferInput/InferOutput、批处理与 warmup 路径。
 
-`FaceInput(image, keypoints)` 用于原图五点对齐，关键点必须是 YuNet 的右眼、左眼、鼻尖、右嘴角、左嘴角顺序。face_align步骤的aligned_input:true 可显式允许已经对齐的 112×112 uint8 裁剪；不能将普通人脸框裁剪当成对齐图。无样本调用仍返回空列表，不执行引擎。
+`FaceInput(image, keypoints)` 用于原图五点对齐，关键点必须是 YuNet 的右眼、左眼、鼻尖、右嘴角、左嘴角顺序。`processing.preprocess.aligned_input: true` 可显式允许已经对齐的 112×112 uint8 裁剪；不能将普通人脸框裁剪当成对齐图。无样本调用仍返回空列表，不执行引擎。
 
 ### RT-DETR、YuNet 与 SFace
 
@@ -291,7 +291,7 @@ SFace 返回 `list[FeaturePrediction]`，每项包含 float32 `[D]` 的 `embeddi
 | --- | --- | --- |
 | `rtdetr` | RGB float32 NCHW，0..1，默认Pillow双线性抗锯齿resize；`orig_target_sizes` `[N,2]` 为原图 width,height，int64 或 float32 必须匹配导出 | 原始 RT-DETR **组合 deploy 后处理导出**的 labels int64 `[N,K]`、boxes float32 `[N,K,4]`、scores float32 `[N,K]`；boxes 已是原图 xyxy。仅阈值/类别过滤与可选裁边，不再次 sigmoid、缩放或 NMS |
 | `yunet_2023` | BGR float32 原始像素 NCHW；固定输入边长为32倍数，本 SDK 拉伸 resize 后恢复原图坐标 | `cls/obj/bbox/kps` × stride 8/16/32 共12路 float32 `[N,H/s*W/s,C]`，C 为1/1/4/10；解码关键点与检测框，分数 sqrt(clamp(cls)*clamp(obj))，float框 NMS |
-| `sface_2021` | 五点相似变换到112×112，RGB float32 原始像素，无 /255、均值或标准差外部变换 | float32 `[N,D]`，示例 D=128；可选 L2 归一化 |
+| `sface_2021` | 五点相似变换到112×112，RGB float32 原始像素，无 /255、均值或标准差外部变换 | float32 `[N,D]`，示例 D=128；L2 归一化 |
 
 示例 ONNX 使用动态 batch，YAML 配置 `mode: dynamic`、`size: 2`，每批最多两张，不补齐。候选数和框维度若为符号，初始化时校验已知维度，推理后检查 labels/scores 的候选数一致且 boxes 为 `[N,K,4]`；不将候选数写死为 300。
 
@@ -305,11 +305,11 @@ RT-DETR 参考 [官方 export_onnx.py](https://github.com/lyuwenyu/RT-DETR/blob/
 
 使用 `configs/rtdetr.yaml`、`configs/yunet.yaml`、`configs/sface.yaml`。这些配置是部署模板，使用前须核对路径、输入输出名称和形状。示例模型契约：YuNet 2023mar固定640×640，SFace为data `[1,3,112,112]` → fc1 `[1,128]`；其它导出仍需重新核验。YuNet / SFace 示例权重为固定 batch=1，不能把 YAML 改为 batch=4 或 dynamic。RT-DETR 示例要求实际 ONNX 支持动态 batch；若使用静态导出，应按实际 batch 修改策略。引擎在初始化时拒绝静态维度不匹配。
 
-model仅包含name/path；preprocess/postprocess必须声明有序steps。SDK不管理模型版本、来源、SHA256、许可或采用状态，不提供engine.model_record，也不在加载时做文件哈希校验。文件来源与采用记录由上层应用按自身需求管理。YAML只选择已注册处理器和严格参数，不执行任意脚本。输入输出名称、dtype、shape与CUDA provider检查仍保留，避免执行错误契约。手动验证工具可在独立报告中计算哈希以复现实验，不作为SDK配置或加载条件。
+模型配置包含 name、architecture 和 path。SDK不管理模型版本、来源、SHA256、许可或采用状态，不提供engine.model_record，也不在加载时做文件哈希校验。文件来源与采用记录由上层应用按自身需求管理。YAML只选择已注册处理器和严格参数，不执行任意脚本。输入输出名称、dtype、shape与CUDA provider检查仍保留，避免执行错误契约。手动验证工具可在独立报告中计算哈希以复现实验，不作为SDK配置或加载条件。
 
 YuNet 目录声明 [MIT](https://github.com/opencv/opencv_zoo/blob/main/models/face_detection_yunet/LICENSE)，SFace 目录声明 [Apache-2.0](https://github.com/opencv/opencv_zoo/blob/main/models/face_recognition_sface/LICENSE)，具体 SFace 权重训练来源仍有 [公开待澄清事项](https://github.com/opencv/opencv_zoo/issues/313)。部署前须单独核实具体权重的来源和使用许可。
 
-RT-DETR deploy 输出已经换算为原图坐标，前处理必须使用无 padding 的直接 resize；不要替换为 letterbox 或添加 padding。Model 管道连接与解码阶段都会检查该限制。
+RT-DETR deploy 输出已经换算为原图坐标，前处理必须使用无 padding 的直接 resize；不要替换为 letterbox 或添加 padding。解码器会检查逐图几何信息。
 
 ## Warmup
 
@@ -344,7 +344,7 @@ model.warmup(chunk.tensors)
 shape 中的 `null` 表示该维度没有具体尺寸约束，不强制等于固定数值。第一维由上述逻辑/物理 batch 规则单独检查；不同张量第一维均须一致。空请求允许逻辑 batch=0，不进入引擎执行。
 
 模型加载错误由各后端运行时报告；Engine 在初始化时校验 session I/O 元数据。
-SDK同时保留Pipeline步骤、模型解码契约和执行边界的张量校验。
+SDK同时保留模型解码契约和执行边界的张量校验。
 
 ## Ascend OM 与 RF-DETR AIPP
 
@@ -360,13 +360,13 @@ OM 推理严格依赖 `aclruntime` 与 `ais_bench`，缺少任一包时初始化
 当前仅支持静态固定 batch，调用 `InferSession(device_id, model_path).infer(feeds)`。
 与 ONNX Runtime 一样，OM 按加载会话 → 读取元数据 → 解析张量契约 → 推理的结构执行；两者共用 BaseEngine 的契约解析、张量校验和 warmup。
 通过 `get_inputs()` / `get_outputs()` 读取模型真实名称、dtype 和 shape；`inputs` / `outputs` 可省略，或作为可选预期约束。显式 YAML 的顺序不影响执行，输入列表和输出绑定始终使用会话的真实顺序。
-`pack.input_name` 和解码步骤的输出名称必须与模型真实名称一致。不根据 shape 猜测输出语义；动态维度和 SDK 不支持的 dtype 在初始化时拒绝。
+图像张量使用引擎发现的名称，解码器校验输出名称。不根据 shape 猜测输出语义；动态维度和 SDK 不支持的 dtype 在初始化时拒绝。
 接口依据 [Ascend ais_bench API 指南](https://gitee.com/ascend/tools/blob/ec952b56d45be60becf2f5f2717db8cf09569502/ais-bench_workload/tool/ais_bench/API_GUIDE.md)。
 加载和执行异常向上传递，不复制模型或调整全局线程变量。session 生命周期跟随 Engine，当前未提供显式资源释放接口。
 
 示例见 [rfdetr_om.yaml](../configs/rfdetr_om.yaml)，对应官方 RF-DETR Nano ONNX 转换后的 `models/rfdetr-nano.om`，与 ONNX 示例一样省略 `inputs` / `outputs`。默认采用 384×384、静态 batch=1、91 个 COCO 类别槽位，后处理保留浮点框并裁剪至原图边界，与 ONNX 示例一致。转换后的张量名称、输入格式和 batch 必须按实际 OM 核对；自动读取张量契约不会自动修改处理步骤。
-rfdetr_om.yaml的resize→pack步骤形成BGR uint8 NHWC输入，不是启用AIPP的开关：颜色转换及归一化必须已包含在模型静态AIPP中。
-不支持动态 AIPP 参数设置。普通浮点NCHW OM配置相应颜色/归一化/layout步骤，不能仅依据文件后缀猜测输入。
+`processing.pipeline: aipp` 生成BGR uint8 NHWC输入，不是启用AIPP的开关：颜色转换及归一化必须已包含在模型静态AIPP中。
+不支持动态 AIPP 参数设置。普通浮点 NCHW OM 使用默认 cpu 实现，不能仅依据文件后缀猜测输入。
 
 Model 仍默认执行 3 次零张量 warmup。准备模型并核实配置后运行：
 
@@ -382,9 +382,7 @@ Plotter().save("results/om.png", image, result)
 
 自动化测试使用模拟 InferSession 验证 SDK 行为；实际 OM 的兼容性和结果须在目标 Ascend 设备验收。
 
-## 独立的处理设备策略
+## 选择处理实现
 
-Pipeline顶层device默认cpu，每个步骤可通过device覆盖。当前仅实现CPU步骤，CUDA/TRT明确拒绝。
-推理设备仍使用runtime.options.providers；预后处理与推理的设备选择独立。
-处理设备直接配置在 preprocess/postprocess 或步骤参数中。
-完整语义与可用步骤见 [处理管道](pipeline.md)。
+`model.architecture` 与必填的 `processing.pipeline` 共同选择注册的配套前后处理器。
+`runtime.options.providers` 控制推理设备。模型与实现对照见[模型前后处理](pipeline.md)。

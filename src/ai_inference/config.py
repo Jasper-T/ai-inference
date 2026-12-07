@@ -12,6 +12,7 @@ class Section(BaseModel):
 
 
 class ModelConfig(Section):
+    architecture: str = Field(min_length=1)
     name: str = Field(min_length=1)
     path: Path
 
@@ -63,16 +64,13 @@ class Config(Section):
     runtime: RuntimeConfig = Field(default_factory=RuntimeConfig)
     inputs: tuple[TensorSpec, ...] | None = Field(default=None, min_length=1)
     outputs: tuple[TensorSpec, ...] | None = Field(default=None, min_length=1)
-    # Ordered Pipeline operations; factories validate their own strict options.
-    preprocess: dict[str, Any]
-    postprocess: dict[str, Any]
+    processing: dict[str, Any]
 
     @model_validator(mode="after")
     def check_contract(self):
-        if "steps" not in self.preprocess or "steps" not in self.postprocess:
-            raise ValueError(
-                "preprocess and postprocess must both use ordered steps; flat parameters are unsupported"
-            )
+        from ai_inference.processing import ProcessingRegistry
+
+        ProcessingRegistry.settings(self)
         batch = self.runtime.batch
         for specs in (self.inputs, self.outputs):
             if specs is None:

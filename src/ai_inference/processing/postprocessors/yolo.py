@@ -7,16 +7,16 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from ai_inference.config import Config, Section
-from ai_inference.contracts.data import Prediction, RawOutput
+from ai_inference.contracts.data import InferOutput, Prediction
 from ai_inference.contracts.validation import validate_tensors
 from ai_inference.processing.context import Geometry
-from ai_inference.processing.geometry import clip_boxes, cxcywh_to_xyxy, nms, restore_boxes
+from ai_inference.processing.ops.geometry import clip_boxes, cxcywh_to_xyxy, nms, restore_boxes
 
 
 class Options(Section):
     output_name: str | None = None
     layout: Literal["NCQ", "NQC"] = "NCQ"
-    num_classes: int = Field(gt=0, strict=True)
+    num_classes: int = Field(default=80, gt=0, strict=True)
     confidence_threshold: float = Field(default=0.25, ge=0, le=1)
     iou_threshold: float = Field(default=0.7, ge=0, le=1)
     max_detections: int = Field(default=300, gt=0, strict=True)
@@ -47,7 +47,7 @@ class Decoder:
         self.config = config
         self.options = options
 
-    def __call__(self, outputs: RawOutput) -> list[Prediction]:
+    def __call__(self, outputs: InferOutput) -> list[Prediction]:
         validate_tensors(outputs.tensors, self.config.outputs, outputs.prepared.count)
         name = self.options.output_name
         if name is None:
@@ -60,8 +60,10 @@ class Decoder:
         results = []
         p = self.options
         for rows, meta in zip(values, outputs.prepared.metadata):
-            if not isinstance(meta, Geometry):
+            if not isinstance(meta, Geometry) or not meta.restorable:
                 raise ValueError("metadata does not belong to YOLO preprocessing")
+            if meta.gain is None:
+                raise ValueError("YOLO restoration requires uniform resize geometry")
             probabilities = rows[:, 4:]
             if np.any((probabilities < 0) | (probabilities > 1)):
                 raise ValueError("YOLO expects class probabilities, not logits or objectness")
@@ -84,3 +86,20 @@ class Decoder:
                 )
             )
         return results
+
+
+def build(config, p):
+    p = p.resolve_output(config)
+    if len(config.inputs) != 1 or len(config.outputs) != 1:
+        raise ValueError("YOLO detection requires one image input and one raw output")
+    inp, out = config.inputs[0], config.outputs[0]
+    if len(inp.shape) != 4 or inp.shape[1] != 3 or inp.dtype not in ("float32", "float16"):
+        raise ValueError("YOLO input requires NCHW layout and float32/float16 dtype")
+    axis = 1 if p.layout == "NCQ" else 2
+    if (
+        out.dtype not in ("float32", "float16")
+        or len(out.shape) != 3
+        or out.shape[axis] != 4 + p.num_classes
+    ):
+        raise ValueError("YOLO output must be configured [N,4+C,Q] or [N,Q,4+C]")
+    return Decoder(config, p)

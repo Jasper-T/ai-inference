@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scripts.benchmark import benchmark
 
-from ai_inference import PreparedInput, RawOutput
+from ai_inference import InferInput, InferOutput
 
 
 class FakeModel:
@@ -17,11 +17,11 @@ class FakeModel:
 
     def preprocess(self, images):
         self.calls.append("preprocess")
-        return PreparedInput({"x": np.zeros((1, 2), np.float32)}, (object(),))
+        return InferInput({"x": np.zeros((1, 2), np.float32)}, (object(),))
 
     def infer(self, prepared):
         self.calls.append("predict")
-        return RawOutput({"y": prepared.tensors["x"]}, prepared)
+        return InferOutput({"y": prepared.tensors["x"]}, prepared)
 
     def postprocess(self, raw):
         self.calls.append("postprocess")
@@ -68,5 +68,5 @@ def test_benchmark_propagates_failure_without_success_report():
 
 
 def test_tensor_contracts_have_no_request_or_timing_state():
-    assert {field.name for field in fields(PreparedInput)} == {"tensors", "metadata"}
-    assert {field.name for field in fields(RawOutput)} == {"tensors", "prepared"}
+    assert {field.name for field in fields(InferInput)} == {"tensors", "metadata"}
+    assert {field.name for field in fields(InferOutput)} == {"tensors", "prepared"}

@@ -7,7 +7,7 @@ import numpy as np
 
 
 @dataclass(frozen=True)
-class PreparedInput:
+class InferInput:
     """Unpadded tensors [N,...], one processing metadata entry per real sample."""
 
     tensors: Mapping[str, np.ndarray]
@@ -19,11 +19,11 @@ class PreparedInput:
 
 
 @dataclass(frozen=True)
-class RawOutput:
+class InferOutput:
     """Unpadded, ordered tensors [N,...]; metadata travels with its own request."""
 
     tensors: Mapping[str, np.ndarray]
-    prepared: PreparedInput
+    prepared: InferInput
 
 
 @dataclass(frozen=True)

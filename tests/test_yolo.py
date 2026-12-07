@@ -3,9 +3,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 from model_contracts import load_synthetic_config
-from pipeline_helpers import options, pipelines
+from pipeline_helpers import pipelines
 
-from ai_inference import Config, Model, Prediction, RawOutput
+from ai_inference import Config, InferOutput, Model, Prediction
 
 
 @pytest.fixture
@@ -14,7 +14,7 @@ def yolo_config():
         Path(__file__).resolve().parents[1] / "configs/yolo11.yaml"
     ).model_dump()
     data["outputs"][0]["shape"] = (1, 6, 4)
-    options(data, "yolo_decode")["num_classes"] = 2
+    data["processing"]["postprocess"]["num_classes"] = 2
     return Config.model_validate(data)
 
 
@@ -45,10 +45,10 @@ def raw(pair):
         np.float32,
     )
     values = rows.T[None]
-    if options(pair.config, "yolo_decode").get("layout", "NCQ") == "NQC":
+    if pair.config.processing["postprocess"].get("layout", "NCQ") == "NQC":
         values = values.transpose(0, 2, 1)
     values = values.astype(pair.config.outputs[0].dtype)
-    return RawOutput({"output0": values}, prepared)
+    return InferOutput({"output0": values}, prepared)
 
 
 def test_nms_inverse_and_no_sigmoid(yolo_config):
@@ -69,7 +69,7 @@ def test_nms_inverse_and_no_sigmoid(yolo_config):
 )
 def test_filters(yolo_config, changes, expected):
     data = yolo_config.model_dump()
-    options(data, "yolo_decode").update(changes)
+    data["processing"]["postprocess"].update(changes)
     pair = pipelines(Config.model_validate(data))
     result = pair.postprocess(raw(pair))[0]
     assert result.class_ids.tolist() == expected
@@ -78,10 +78,9 @@ def test_filters(yolo_config, changes, expected):
 
 def test_fp16_transposed_and_validation(yolo_config):
     data = yolo_config.model_dump()
-    options(data, "normalize")["dtype"] = "float16"
     data["inputs"][0]["dtype"] = "float16"
     data["outputs"][0].update(dtype="float16", shape=(1, 4, 6))
-    options(data, "yolo_decode")["layout"] = "NQC"
+    data["processing"]["postprocess"]["layout"] = "NQC"
     pair = pipelines(Config.model_validate(data))
     output = raw(pair)
     assert output.prepared.tensors["images"].dtype == np.float16
@@ -127,7 +126,7 @@ def test_real_ort_pipeline(tmp_path, yolo_config):
 @pytest.mark.parametrize("threshold", [0.0, 0.25, 1.0])
 def test_confidence_inclusive(yolo_config, threshold):
     data = yolo_config.model_dump()
-    options(data, "yolo_decode")["confidence_threshold"] = threshold
+    data["processing"]["postprocess"]["confidence_threshold"] = threshold
     pair = pipelines(Config.model_validate(data))
     output = raw(pair)
     values = output.tensors["output0"]
@@ -146,20 +145,20 @@ def test_confidence_inclusive(yolo_config, threshold):
 def test_output_name_resolution(yolo_config, explicit):
     data = yolo_config.model_dump()
     data["outputs"][0]["name"] = "predictions"
-    options(data, "yolo_decode").pop("output_name", None)
+    data["processing"]["postprocess"].pop("output_name", None)
     if explicit:
-        options(data, "yolo_decode")["output_name"] = "predictions"
+        data["processing"]["postprocess"]["output_name"] = "predictions"
     config = Config.model_validate(data)
     pair = pipelines(config)
     output = raw(pair)
-    renamed = RawOutput({"predictions": output.tensors["output0"]}, output.prepared)
+    renamed = InferOutput({"predictions": output.tensors["output0"]}, output.prepared)
     assert pair.config.outputs[0].name == "predictions"
     assert pair.postprocess(renamed)[0].class_ids.tolist() == [0, 1]
 
 
 def test_explicit_output_mismatch(yolo_config):
     data = yolo_config.model_dump()
-    options(data, "yolo_decode")["output_name"] = "wrong"
+    data["processing"]["postprocess"]["output_name"] = "wrong"
     config = Config.model_validate(data)
     for factory in [pipelines]:
         with pytest.raises(ValueError, match="output_name"):

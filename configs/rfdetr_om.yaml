@@ -1,6 +1,7 @@
 # Official RF-DETR Nano COCO converted to static OM with AIPP.
 # Conversion must embed BGR-to-RGB and the ONNX normalization in static AIPP.
 model:
+  architecture: rfdetr
   name: rfdetr_nano_coco_aipp
   path: ../models/rfdetr-nano.om
 runtime:
@@ -13,20 +14,9 @@ runtime:
     mode: fixed
     size: 1
     padding: repeat_last
-preprocess:
-  source_color: BGR
-  steps:
-  - resize:
-      width: 384
-      height: 384
-  - pack:
-      input_name: input
-postprocess:
-  steps:
-  - rfdetr_decode:
-      boxes_name: dets
-      logits_name: labels
-      threshold: 0.4
-      clip_boxes: true
-      integer_boxes: false
-      num_classes: 91
+processing:
+  pipeline: aipp
+  preprocess:
+    source_color: BGR
+  postprocess:
+    threshold: 0.4

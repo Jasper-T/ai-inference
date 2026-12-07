@@ -1,11 +1,11 @@
 import numpy as np
 import pytest
 from model_contracts import load_synthetic_config
-from pipeline_helpers import options, pipelines
+from pipeline_helpers import pipelines
 
 from ai_inference import Config
-from ai_inference.processing.common import image_list, letterbox
-from ai_inference.processing.geometry import clip_boxes, cxcywh_to_xyxy, nms, restore_boxes
+from ai_inference.processing.ops.geometry import clip_boxes, cxcywh_to_xyxy, nms, restore_boxes
+from ai_inference.processing.ops.image import image_list, letterbox
 
 
 def test_image_contract_and_empty_batch():
@@ -56,7 +56,7 @@ def test_boxes_and_nms():
 
 def test_normalization_schema_rejected_before_execution(config):
     data = config.model_dump()
-    options(data, "normalize")["std"] = [1, 0, 1]
+    data["processing"]["preprocess"]["std"] = [1, 0, 1]
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(data))
 

@@ -53,7 +53,7 @@ curl -H 'Content-Type: application/json' \
 
 Python 调用示例见 [examples/service.py](../../examples/service.py)，支持四种输入及 SFace 关键点。启动服务后运行 `uv run --locked --no-sync python examples/service.py`；更多参数见 [示例说明](../../examples/README.md#http-服务调用)。
 
-图片限定为单帧 JPEG、PNG、WEBP、BMP；按图片内容解码，转换成 HWC uint8 三通道。透明度丢弃，不自动应用 EXIF 旋转；关键点与输出坐标对应编码图片的原始方向。默认 BGR，`AI_INFERENCE_INPUT_COLOR=RGB` 可切换，但必须匹配模型 `preprocess.source_color`（未声明时按 BGR），不一致会拒绝启动。bytes 不支持裸像素缓冲区。
+图片限定为单帧 JPEG、PNG、WEBP、BMP；按图片内容解码，转换成 HWC uint8 三通道。透明度丢弃，不自动应用 EXIF 旋转；关键点与输出坐标对应编码图片的原始方向。默认 BGR，`AI_INFERENCE_INPUT_COLOR=RGB` 可切换，但必须匹配模型 `processing.preprocess.source_color`（未声明时按 BGR），不一致会拒绝启动。bytes 不支持裸像素缓冲区。
 
 所有输入校验通过后才调用模型；任一输入错误则整批拒绝，无部分结果。响应 `results` 与输入顺序一致，每个结果为：
 
@@ -71,7 +71,7 @@ Python 调用示例见 [examples/service.py](../../examples/service.py)，支持
 {"images":[{"data":"…","keypoints":[[10,10],[20,10],[15,15],[10,20],[20,20]]}]}
 ```
 
-`configs/sface.yaml` 的 `face_align.aligned_input` 为 `false`，因此 `keypoints` 必填。每张图片各自携带五组 `[x,y]`，使用编码图片原始方向的像素坐标，不是归一化坐标；可使用 YuNet 对同一原图输出的 `keypoints`。Base64 请求使用 `data`，URL 请求使用 `url`：
+`configs/sface.yaml` 的 `processing.preprocess.aligned_input` 为 `false`，因此 `keypoints` 必填。每张图片各自携带五组 `[x,y]`，使用编码图片原始方向的像素坐标，不是归一化坐标；可使用 YuNet 对同一原图输出的 `keypoints`。Base64 请求使用 `data`，URL 请求使用 `url`：
 
 ```json
 {
@@ -86,7 +86,7 @@ Python 调用示例见 [examples/service.py](../../examples/service.py)，支持
 
 上面的数值仅展示格式，实际坐标必须来自所提交的人脸图片。一个图片对象对应一次人脸特征提取；同一原图有多张人脸时，为每个人脸分别提交图片与对应五点。响应为每个人脸的 `type: embedding` 和 128 维 `embedding`，服务不接收姓名或人员 ID。
 
-文件接口可传 multipart `metadata` 字段，其内容为与文件等长的 JSON 数组，例如 `[{"keypoints":[…]}]`。bytes 接口用 URL 编码后的 `metadata` 查询参数传单个 JSON 对象。已对齐图片须在模型 YAML 的 `face_align.aligned_input` 显式设为 `true`。服务不会自动检测人脸或关联人员。
+文件接口可传 multipart `metadata` 字段，其内容为与文件等长的 JSON 数组，例如 `[{"keypoints":[…]}]`。bytes 接口用 URL 编码后的 `metadata` 查询参数传单个 JSON 对象。已对齐图片须在模型 YAML 的 `processing.preprocess.aligned_input` 显式设为 `true`。服务不会自动检测人脸或关联人员。
 
 | SFace 输入方式 | 图片字段 | 关键点位置 |
 | --- | --- | --- |

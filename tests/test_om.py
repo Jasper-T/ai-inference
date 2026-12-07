@@ -7,9 +7,9 @@ import cv2
 import numpy as np
 import pytest
 from model_contracts import load_synthetic_config
-from pipeline_helpers import options, pipelines
+from pipeline_helpers import pipelines
 
-from ai_inference import Config, Model, OMEngine, RawOutput
+from ai_inference import Config, InferOutput, Model, OMEngine
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def test_aipp_pipeline_pixels(om_config):
     boxes = np.full((1, 300, 4), 0.5, np.float32)
     logits = np.full((1, 300, 2), -100, np.float32)
     logits[0, 0, 0] = 100
-    result = pair.postprocess(RawOutput({"dets": boxes, "labels": logits}, prep))[0]
+    result = pair.postprocess(InferOutput({"dets": boxes, "labels": logits}, prep))[0]
     np.testing.assert_array_equal(result.boxes, [[50, 25, 150, 75]])
     assert result.class_ids.tolist() == [0]
 
@@ -89,7 +89,7 @@ def test_official_nano_om_example_contract_and_decode_match_onnx(monkeypatch):
     onnx["outputs"] = metadata["outputs"]
     reference = pipelines(Config.model_validate(onnx))
     expected = reference.postprocess(
-        RawOutput({"dets": boxes, "labels": logits}, reference.preprocess(image))
+        InferOutput({"dets": boxes, "labels": logits}, reference.preprocess(image))
     )[0]
     assert actual.class_ids.tolist() == [90]
     np.testing.assert_array_equal(actual.boxes, expected.boxes)
@@ -170,8 +170,7 @@ def test_om_discovery_predict_and_warmup(monkeypatch, om_config, constraints):
     data["inputs"][0]["name"] = "images"
     data["outputs"][0]["name"] = "boxes"
     data["outputs"][1]["name"] = "logits"
-    options(data, "pack")["input_name"] = "images"
-    options(data, "rfdetr_decode").update(boxes_name="boxes", logits_name="logits")
+    data["processing"]["postprocess"].update(boxes_name="boxes", logits_name="logits")
     explicit = Config.model_validate(data)
     calls = []
 
@@ -325,6 +324,6 @@ def test_aipp_reject_wrong_contract(om_config):
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(data))
     data = om_config.model_dump()
-    options(data, "resize")["mean"] = [0, 0, 0]
+    data["processing"]["preprocess"]["mean"] = [0, 0, 0]
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(data))

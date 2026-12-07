@@ -9,7 +9,9 @@ from ai_inference.config import Section
 from ai_inference.contracts.data import Prediction
 from ai_inference.contracts.validation import validate_tensors
 from ai_inference.processing.context import Geometry
-from ai_inference.processing.geometry import clip_boxes, nms
+from ai_inference.processing.ops.geometry import clip_boxes, nms
+
+from .contracts import checked_outputs, image_dimensions
 
 STRIDES = (8, 16, 32)
 CHANNELS = {"cls": 1, "obj": 1, "bbox": 4, "kps": 10}
@@ -36,7 +38,7 @@ class Decoder:
             raise ValueError("nonfinite YuNet output")
         results = []
         for sample, meta in enumerate(outputs.prepared.metadata):
-            if not isinstance(meta, Geometry):
+            if not isinstance(meta, Geometry) or not meta.restorable:
                 raise ValueError("invalid YuNet metadata")
             boxes, points, scores = [], [], []
             for stride in STRIDES:
@@ -89,3 +91,24 @@ class Decoder:
                 )
             )
         return results
+
+
+def build(config, p):
+    h, w = image_dimensions(config)
+    if (
+        len(config.inputs) != 1
+        or config.inputs[0].dtype != "float32"
+        or config.inputs[0].shape[1] != 3
+        or h % 32
+        or w % 32
+    ):
+        raise ValueError("YuNet requires float32 NCHW, dimensions divisible by 32")
+    checked_outputs(
+        config,
+        {
+            f"{kind}_{stride}": ("float32", ((h // stride) * (w // stride), channels))
+            for kind, channels in CHANNELS.items()
+            for stride in STRIDES
+        },
+    )
+    return Decoder(config, p, width=w, height=h)

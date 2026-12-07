@@ -39,7 +39,7 @@ def main():
 
     ort.set_default_logger_severity(3)
     from ai_inference import Config, FaceInput, FeaturePrediction, Model, Prediction
-    from ai_inference.processing.decoders.sface import align_face
+    from ai_inference.processing.ops.face import align_face
 
     image = cv2.imread(str(args.image))
     if image is None:
@@ -50,8 +50,8 @@ def main():
     config = Config.model_validate(d)
     from processing_reference import reference_settings
 
-    pre_settings, post_settings = reference_settings(config, args.family)
     model = Model(config)
+    pre_settings, post_settings = reference_settings(model.config, args.family)
     outputs = model.config.outputs
     if outputs is None:
         raise ValueError("model output tensor contract must be resolved before verification")

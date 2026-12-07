@@ -3,14 +3,14 @@
 from typing import Protocol
 
 from ai_inference.config import Config
-from ai_inference.contracts.data import PreparedInput, RawOutput
+from ai_inference.contracts.data import InferInput, InferOutput
 from ai_inference.engines.base import Engine
 from ai_inference.inference.batcher import Batcher
 from ai_inference.logging import log_context, log_event
 
 
 class Predictor(Protocol):
-    def __call__(self, prepared: PreparedInput) -> RawOutput: ...
+    def __call__(self, prepared: InferInput) -> InferOutput: ...
 
 
 class DefaultPredictor:
@@ -27,7 +27,7 @@ class DefaultPredictor:
         if self.batcher.config != config:
             raise ValueError("Batcher and Predictor contracts must match")
 
-    def __call__(self, prepared: PreparedInput) -> RawOutput:
+    def __call__(self, prepared: InferInput) -> InferOutput:
         parts = []
         for chunk in self.batcher.split(prepared):
             with log_context(

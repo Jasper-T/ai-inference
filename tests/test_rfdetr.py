@@ -1,21 +1,21 @@
 import cv2
 import numpy as np
 import pytest
-from pipeline_helpers import options, pipelines
+from pipeline_helpers import pipelines
 
-from ai_inference import Config, RawOutput
+from ai_inference import Config, InferOutput
 
 
 def test_uniform_threshold_filters_all_classes_and_includes_boundary(config):
     data = config.model_dump()
-    options(data, "rfdetr_decode")["threshold"] = 0.5
+    data["processing"]["postprocess"]["threshold"] = 0.5
     pair = pipelines(Config.model_validate(data))
     prepared = pair.preprocess(np.zeros((10, 10, 3), np.uint8))
     boxes = np.zeros((1, 300, 4), np.float32)
     logits = np.full((1, 300, 2), -100, np.float32)
     # Both classes: below, exactly at, and above the shared threshold.
     logits[0, :6] = [[-1, -100], [-100, -1], [0, -100], [-100, 0], [1, -100], [-100, 1]]
-    result = pair.postprocess(RawOutput({"dets": boxes, "labels": logits}, prepared))[0]
+    result = pair.postprocess(InferOutput({"dets": boxes, "labels": logits}, prepared))[0]
     assert result.class_ids.tolist() == [0, 1, 0, 1]
     np.testing.assert_allclose(
         result.scores, [0.5, 0.5, 1 / (1 + np.exp(-1)), 1 / (1 + np.exp(-1))]
@@ -25,14 +25,14 @@ def test_uniform_threshold_filters_all_classes_and_includes_boundary(config):
 @pytest.mark.parametrize("threshold", [-0.1, 1.1, float("nan"), float("inf"), [0.4, 0.4]])
 def test_invalid_uniform_threshold(config, threshold):
     data = config.model_dump()
-    options(data, "rfdetr_decode")["threshold"] = threshold
+    data["processing"]["postprocess"]["threshold"] = threshold
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(data))
 
 
 def test_per_class_thresholds_are_rejected(config):
     data = config.model_dump()
-    options(data, "rfdetr_decode")["thresholds"] = [0.4, 0.4]
+    data["processing"]["postprocess"]["thresholds"] = [0.4, 0.4]
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         pipelines(Config.model_validate(data))
 
@@ -54,7 +54,7 @@ def test_decode_reference_formula(config):
     rng = np.random.default_rng(9)
     boxes = rng.random((1, 300, 4), dtype=np.float32)
     logits = rng.standard_normal((1, 300, 2)).astype(np.float32)
-    result = pair.postprocess(RawOutput({"dets": boxes, "labels": logits}, prepared))[0]
+    result = pair.postprocess(InferOutput({"dets": boxes, "labels": logits}, prepared))[0]
     probability = 1 / (1 + np.exp(-logits[0]))
     ids, scores = probability.argmax(-1), probability.max(-1)
     keep = scores >= 0.4
@@ -70,12 +70,9 @@ def test_decode_reference_formula(config):
     np.testing.assert_array_equal(result.boxes, reference[keep].astype(int))
 
 
-def test_letterbox_inverse_preserves_classes(config):
+def test_resize_inverse_preserves_classes(config):
     data = config.model_dump()
-    data["preprocess"]["steps"][0] = {
-        "letterbox": {"width": 560, "height": 560, "rounding": "floor"}
-    }
-    options(data, "rfdetr_decode").update(integer_boxes=False)
+    data["processing"]["postprocess"].update(integer_boxes=False)
     pair = pipelines(Config.model_validate(data))
     prepared = pair.preprocess(np.zeros((101, 200, 3), np.uint8))
     meta = prepared.metadata[0]
@@ -87,7 +84,7 @@ def test_letterbox_inverse_preserves_classes(config):
     logits = np.full((1, 300, 2), -1000, np.float32)
     logits[0, 0, 1] = 1000
     logits[0, 1, 0] = 1000
-    result = pair.postprocess(RawOutput({"dets": boxes, "labels": logits}, prepared))[0]
+    result = pair.postprocess(InferOutput({"dets": boxes, "labels": logits}, prepared))[0]
     assert result.class_ids.tolist() == [1, 0]
     np.testing.assert_allclose(result.boxes[0], expected, atol=2e-5)
 
@@ -99,12 +96,12 @@ def test_no_detections_nonfinite_and_bad_normalization(config):
         "dets": np.zeros((1, 300, 4), np.float32),
         "labels": np.full((1, 300, 2), -100, np.float32),
     }
-    result = pair.postprocess(RawOutput(tensors, prep))[0]
+    result = pair.postprocess(InferOutput(tensors, prep))[0]
     assert result.boxes.shape == (0, 4) and result.scores.shape == (0,)
     tensors["labels"][0, 0, 0] = np.nan
     with pytest.raises(ValueError):
-        pair.postprocess(RawOutput(tensors, prep))
+        pair.postprocess(InferOutput(tensors, prep))
     data = config.model_dump()
-    options(data, "normalize")["std"] = [1, 0, 1]
+    data["processing"]["preprocess"]["std"] = [1, 0, 1]
     with pytest.raises(ValueError):
         pipelines(Config.model_validate(data))

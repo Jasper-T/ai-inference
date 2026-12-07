@@ -18,6 +18,9 @@ version and release notes. HTTP service changes are identified below.
 
 ### Changed
 
+- Replaced ordered YAML steps with required `model.architecture` and required `processing.pipeline`. Register custom processor pairs through `ProcessingRegistry`.
+- Renamed the public types `PreparedInput` and `RawOutput` to `InferInput` and `InferOutput`. Update existing imports to the new names.
+
 - HTTP shutdown waits for admitted requests and closes the model. Startup configuration failures also close the model.
 - The `Engine` typing protocol now includes `close()`. Custom engines can implement it or inherit `BaseEngine` and use its `_close()` hook to release owned resources. Existing custom engines without `close()` remain compatible at runtime.
 

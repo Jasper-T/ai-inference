@@ -14,10 +14,10 @@ from loguru import logger as default_logger
 from ai_inference.config import Config
 from ai_inference.contracts.data import (
     FeaturePrediction,
+    InferInput,
+    InferOutput,
     ModelInput,
     Prediction,
-    PreparedInput,
-    RawOutput,
     Result,
 )
 from ai_inference.contracts.processors import Postprocessor, Preprocessor
@@ -26,8 +26,7 @@ from ai_inference.engines.registry import EngineRegistry
 from ai_inference.inference.batcher import Batcher
 from ai_inference.inference.predictor import DefaultPredictor
 from ai_inference.logging import log_context, log_event
-from ai_inference.processing import Pipeline
-from ai_inference.processing.pipeline import validate_connection
+from ai_inference.processing import ProcessingRegistry
 
 if TYPE_CHECKING:
     from loguru import Logger
@@ -102,29 +101,8 @@ class Model:
     def _initialize(
         self, preprocessor: Preprocessor | None, postprocessor: Postprocessor | None
     ) -> None:
-        if "steps" not in self.config.preprocess or "steps" not in self.config.postprocess:
-            raise ValueError("Model requires preprocess/postprocess.steps")
-
-        # Explicit contracts can still reject invalid pipelines before loading.
-        def compile_pipelines() -> tuple[Pipeline, Pipeline]:
-            try:
-                pre = Pipeline("preprocess", self.config.preprocess, self.config)
-                post = Pipeline("postprocess", self.config.postprocess, self.config)
-                validate_connection(pre, post)
-            except Exception as exc:
-                log_event(
-                    "init",
-                    "pipeline.compile",
-                    f"Failed | error={type(exc).__name__}",
-                    level="WARNING",
-                    error_type=type(exc).__name__,
-                    status="failed",
-                )
-                raise
-            return pre, post
-
         pre, post = (
-            compile_pipelines()
+            ProcessingRegistry.create(self.config)
             if self.config.has_tensor_contract and self.config.runtime.batch.mode != "auto"
             else (None, None)
         )
@@ -156,7 +134,7 @@ class Model:
             status="completed",
         )
         if pre is None or post is None or changed:
-            pre, post = compile_pipelines()
+            pre, post = ProcessingRegistry.create(self.config)
         self.preprocessor: Preprocessor = pre if preprocessor is None else preprocessor
         self.postprocessor: Postprocessor = post if postprocessor is None else postprocessor
         self.batcher = Batcher(
@@ -224,12 +202,12 @@ class Model:
                 self.engine.warmup(tensors)
 
     @_open_operation
-    def preprocess(self, images: ModelInput) -> PreparedInput:
+    def preprocess(self, images: ModelInput) -> InferInput:
         with log_context(self.logger, model=self.config.model.name):
             try:
                 prepared = self.preprocessor(images)
-                if not isinstance(prepared, PreparedInput):
-                    raise TypeError("preprocessor must return PreparedInput")
+                if not isinstance(prepared, InferInput):
+                    raise TypeError("preprocessor must return InferInput")
                 validate_tensors(prepared.tensors, self.config.inputs, prepared.count)
             except Exception as exc:
                 log_event(
@@ -252,16 +230,16 @@ class Model:
             return prepared
 
     @_open_operation
-    def infer(self, prepared: PreparedInput) -> RawOutput:
+    def infer(self, prepared: InferInput) -> InferOutput:
         with log_context(self.logger, model=self.config.model.name):
             try:
-                if not isinstance(prepared, PreparedInput):
-                    raise TypeError("infer requires PreparedInput")
+                if not isinstance(prepared, InferInput):
+                    raise TypeError("infer requires InferInput")
                 validate_tensors(prepared.tensors, self.config.inputs, prepared.count)
                 raw = self.predictor(prepared)
-                if not isinstance(raw, RawOutput) or raw.prepared is not prepared:
+                if not isinstance(raw, InferOutput) or raw.prepared is not prepared:
                     raise TypeError(
-                        "predictor must return RawOutput carrying the same PreparedInput"
+                        "predictor must return InferOutput carrying the same InferInput"
                     )
                 validate_tensors(raw.tensors, self.config.outputs, prepared.count)
             except Exception as exc:
@@ -285,9 +263,9 @@ class Model:
             return raw
 
     @_open_operation
-    def postprocess(self, outputs: RawOutput) -> list[Result]:
-        if not isinstance(outputs, RawOutput):
-            raise TypeError("postprocess requires RawOutput")
+    def postprocess(self, outputs: InferOutput) -> list[Result]:
+        if not isinstance(outputs, InferOutput):
+            raise TypeError("postprocess requires InferOutput")
         with log_context(self.logger, model=self.config.model.name):
             try:
                 validate_tensors(outputs.tensors, self.config.outputs, outputs.prepared.count)
