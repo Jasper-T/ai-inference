@@ -16,9 +16,9 @@ Python 下限为 **3.10**，已验证 3.10 / 3.11 / 3.12。推荐 Python 3.12；
 | `onnx-gpu-cu13` | NVIDIA CUDA ≥13.0 / cuDNN 9；Python ≥3.11；Linux x86_64 / aarch64 或 Windows x64 |
 | `tensorrt-cu12` | [原生 TensorRT 10.16 / CUDA 12](tensorrt.md#安装与适用范围)；CPython 3.10–3.12；Linux x86_64（glibc ≥2.28）或 Windows x64；当前源码新增 |
 | `ascend` | 静态 OM 推理；Linux x86_64 / aarch64、CPython 3.10–3.12；需匹配的 CANN、驱动和设备 |
-| `service` | 可与一个后端组合，提供 FastAPI、Uvicorn、multipart 和 httpx 依赖 |
+| `service` | 可与任一允许的后端组合一起安装，提供 FastAPI、Uvicorn、multipart 和 httpx 依赖 |
 
-每个环境选择一个后端 extra。uv 会检查互斥，使用 pip 时由调用方选择。GPU 后端按目标环境显式选择 CUDA 系列。切换后端时建议新建环境，避免 CPU/GPU ORT 包覆盖同名模块。
+通常每个环境选择一个后端 extra。需要在同一 CUDA 12 环境运行 ONNX 模型和原生 TensorRT engine 时，可以组合 `onnx-gpu-cu12` 和 `tensorrt-cu12`。其余后端组合由 uv 检查互斥，使用 pip 时由调用方选择。GPU 后端按目标环境显式选择 CUDA 系列。切换后端时建议新建环境，避免 CPU/GPU ORT 包覆盖同名模块。
 
 驱动、CUDA、cuDNN、CANN 和模型文件需另行准备。CUDA 11 extra 使用 CUDA 11.8 构建的 ORT，CUDA 11.2 仍需目标机器实测；Linux ARM64 CUDA 13 wheel 要求 glibc ≥2.34，Jetson 还需核对 JetPack 和设备兼容性。完整约束及失败行为见 [CUDA 部署说明](configuration.md#cuda-部署与失败) 和 [Ascend OM](configuration.md#ascend-om-与-rf-detr-aipp)。
 
@@ -57,6 +57,10 @@ uv sync --locked --python 3.12 --no-default-groups --extra onnx-gpu-cu13
 
 # 原生 TensorRT，CUDA 12
 uv sync --locked --python 3.12 --no-default-groups --extra tensorrt-cu12
+
+# CUDA 12 HTTP 服务，支持 ONNX 和原生 TensorRT engine
+uv sync --locked --python 3.12 --no-default-groups \
+  --extra service --extra onnx-gpu-cu12 --extra tensorrt-cu12
 
 # Ascend；自动安装锁定来源的 aclruntime 和 ais-bench
 uv sync --locked --python 3.12 --no-default-groups --extra ascend

@@ -23,7 +23,7 @@ python -m pip install --no-deps .
 python -m pip check
 ```
 
-基础安装不会加载 TensorRT/CUDA。后端 extras 按项目约定互斥；`service` 可与任一后端组合。uv 为两个 TensorRT 包指定显式 NVIDIA 索引；pip 使用上述额外索引。`tensorrt-cu12` 前端包提供标准 `import tensorrt` 入口；TensorRT 的 PyPI libs 源码包是下载器，实际二进制 wheel 来自 [NVIDIA 索引](https://pypi.nvidia.com/tensorrt-cu12-libs/)。包版本、wheel URL 和哈希记录在 `uv.lock`。裸 `tensorrt` 包的 CUDA 默认版本会随官方版本变化，因此本 extra 显式选择 cu12，详见 [官方安装说明](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-pip.html)。
+基础安装不会加载 TensorRT/CUDA。`tensorrt-cu12` 可以和 `onnx-gpu-cu12` 同时安装，这对 extras 与其他后端互斥。`service` 可以加入这对 extras，也可以与单个后端组合。uv 为两个 TensorRT 包指定显式 NVIDIA 索引；pip 使用上述额外索引。`tensorrt-cu12` 前端包提供标准 `import tensorrt` 入口；TensorRT 的 PyPI libs 源码包是下载器，实际二进制 wheel 来自 [NVIDIA 索引](https://pypi.nvidia.com/tensorrt-cu12-libs/)。包版本、wheel URL 和哈希记录在 `uv.lock`。裸 `tensorrt` 包的 CUDA 默认版本会随官方版本变化，因此本 extra 显式选择 cu12，详见 [官方安装说明](https://docs.nvidia.com/deeplearning/tensorrt/latest/installing-tensorrt/install-pip.html)。
 
 部署机器仍需兼容的 NVIDIA GPU、驱动和 CUDA 环境。TensorRT engine 通常受构建版本、平台、GPU 及插件约束；SDK 不重建产物或回退到 ORT。仅加载可信产物。构建方应在目标环境验证兼容性，参见 [NVIDIA engine 兼容性说明](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/engine-compatibility.html)。
 

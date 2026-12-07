@@ -121,6 +121,11 @@ def test_selected_vendor_builds_match_locked_hashes(python, arch):
             },
             {"onnxruntime", "onnxruntime-gpu", "aclruntime", "ais-bench"},
         ),
+        (
+            ["--extra", "onnx-gpu-cu12", "--extra", "tensorrt-cu12"],
+            {"pytest", "onnxruntime-gpu", "tensorrt-cu12"},
+            {"onnxruntime", "aclruntime", "ais-bench"},
+        ),
     ],
 )
 def test_backend_exports_keep_tools_without_other_runtimes(
@@ -154,7 +159,8 @@ def test_backend_exports_keep_tools_without_other_runtimes(
 @pytest.mark.parametrize(
     "first,second",
     tuple(
-        combinations(
+        pair
+        for pair in combinations(
             (
                 "onnx-cpu",
                 "onnx-gpu-cu11",
@@ -165,9 +171,10 @@ def test_backend_exports_keep_tools_without_other_runtimes(
             ),
             2,
         )
+        if pair != ("onnx-gpu-cu12", "tensorrt-cu12")
     ),
 )
-def test_inference_backend_extras_are_pairwise_exclusive(tmp_path, first, second):
+def test_conflicting_inference_backend_extras_are_rejected(tmp_path, first, second):
     env = dict(os.environ, UV_CACHE_DIR=str(tmp_path / "uv-cache"), UV_OFFLINE="1")
     result = subprocess.run(
         ["uv", "export", "--frozen", "--extra", first, "--extra", second],

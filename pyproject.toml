@@ -97,7 +97,20 @@ required-environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64' and python_version == '3.12'",
 ]
 conflicts = [
-    [{extra = "onnx-cpu"}, {extra = "onnx-gpu-cu11"}, {extra = "onnx-gpu-cu12"}, {extra = "onnx-gpu-cu13"}, {extra = "ascend"}, {extra = "tensorrt-cu12"}],
+    [
+        {extra = "onnx-cpu"},
+        {extra = "onnx-gpu-cu11"},
+        {extra = "onnx-gpu-cu12"},
+        {extra = "onnx-gpu-cu13"},
+        {extra = "ascend"},
+    ],
+    [
+        {extra = "onnx-cpu"},
+        {extra = "onnx-gpu-cu11"},
+        {extra = "onnx-gpu-cu13"},
+        {extra = "ascend"},
+        {extra = "tensorrt-cu12"},
+    ],
 ]
 
 [[tool.uv.index]]
