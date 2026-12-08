@@ -201,11 +201,11 @@ GPU / Ascend extra 在不支持的 Python 或平台上可能跳过运行时依�
 
 ## NVIDIA GPU 镜像
 
-`runtime` 和 `dev` 两个 target 都基于 `nvidia/cuda:12.8.1-devel-ubuntu24.04`，面向 Linux x86_64。运行容器需要可访问 NVIDIA GPU 的 Docker 主机及 NVIDIA Container Toolkit。从仓库根目录执行构建命令。
+`runtime` 和 `dev` 两个 target 都基于 `nvidia/cuda:12.9.2-cudnn-devel-ubuntu24.04`，面向 Linux x86_64。基础镜像自带 cuDNN 9.10.2。运行容器需要可访问 NVIDIA GPU 的 Docker 主机及 NVIDIA Container Toolkit。从仓库根目录执行构建命令。
 
 ### 服务运行镜像
 
-`runtime` 安装 Python 3.12、cuDNN 9、SDK wheel、HTTP 服务依赖、ONNX Runtime GPU 1.24.1 和原生 TensorRT 10.16.0.72。容器默认运行 Bash。部署 HTTP 服务时，在 `docker run` 的镜像名后显式指定 Uvicorn 命令。将模型和 YAML 放在同一个部署目录下，YAML 中的模型路径可以相对于 YAML 文件。
+`runtime` 安装 Python 3.12、SDK wheel、HTTP 服务依赖、ONNX Runtime GPU 1.24.1 和原生 TensorRT 10.16.0.72。容器默认运行 Bash。部署 HTTP 服务时，在 `docker run` 的镜像名后显式指定 Uvicorn 命令。将模型和 YAML 放在同一个部署目录下，YAML 中的模型路径可以相对于 YAML 文件。
 
 ```bash
 docker build --platform linux/amd64 --target runtime \

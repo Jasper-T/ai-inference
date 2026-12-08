@@ -15,7 +15,7 @@ version and release notes. HTTP service changes are identified below.
 - Automatic batch policy selection from TensorRT engines and profile-aware batching. The SDK matches all inputs against a single optimization profile, pads undersized tail batches when needed, and returns one result per original sample.
 - A standalone ONNX-to-TensorRT converter, `scripts/convert_tensorrt.py`, with explicit optimization profiles and FP32/FP16 build options.
 - `Model.close()` and context-manager support for explicit resource cleanup. Built-in engines wait for in-flight work before releasing their resources.
-- CUDA 12 Docker build targets for HTTP service deployment and GPU development on Linux x86_64. See the [GPU image setup guide](docs/installation.md#nvidia-gpu-镜像).
+- Docker build targets for HTTP service deployment and GPU development on Linux x86_64 with CUDA 12.9.2 and cuDNN 9.10.2. See the [GPU image setup guide](docs/installation.md#nvidia-gpu-镜像).
 
 ### Changed
 
