@@ -232,7 +232,7 @@ docker run --rm -it --gpus all --shm-size=2g \
 
 容器默认进入 Bash。SDK 以可编辑模式安装，挂载仓库后可以直接修改源码。开发环境包含项目基础依赖、`dev` 开发组、HTTP 服务依赖、gRPC 客户端和服务端库、protoc 代码生成、健康检查与反射。ONNX 工具有 ONNX、onnxsim、onnxslim 和 onnxscript。
 
-Claude Code 在独立的构建层中从 Anthropic 的 APT stable 渠道安装，安装后运行 `claude --version` 验证命令可用。首次在容器内运行 `claude` 时按提示登录。
+开发镜像通过 npm 全局安装 Claude Code、OpenCode 和 Codex。构建时会检查 `claude --version`、`opencode --version` 和 `codex --version`。
 
 `gdb`、`nsys`、`gh` 和 `grpcurl` 在开发依赖层之前安装并检查。`trtexec` 从 NVIDIA 的 deb 包提取，复用 `runtime` 已安装的 TensorRT 动态库。
 

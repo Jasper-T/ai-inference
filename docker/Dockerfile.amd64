@@ -1,5 +1,7 @@
 FROM ghcr.io/astral-sh/uv:0.12.5 AS uv
 
+FROM node:24.23.0-bookworm-slim AS node-tools
+
 FROM nvidia/cuda:12.9.2-cudnn-devel-ubuntu24.04 AS cuda-base
 
 RUN test "$(dpkg --print-architecture)" = amd64 \
@@ -149,20 +151,21 @@ RUN uv pip list --format freeze --exclude ai-inference > /tmp/runtime-constraint
     && python -m debugpy --version \
     && uv cache clean
 
-# Keep Claude Code updates independent of the GPU dependency layers.
-RUN curl -fsSL https://downloads.claude.ai/keys/claude-code.asc \
-        -o /etc/apt/keyrings/claude-code.asc \
-    && printf '%s\n' \
-        'Types: deb' \
-        'URIs: https://downloads.claude.ai/claude-code/apt/stable' \
-        'Suites: stable' \
-        'Components: main' \
-        'Signed-By: /etc/apt/keyrings/claude-code.asc 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE' \
-        > /etc/apt/sources.list.d/claude-code.sources \
-    && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends claude-code \
+# Keep coding CLI updates independent of the GPU dependency layers.
+COPY --from=node-tools /usr/local/bin/node /usr/local/bin/
+COPY --from=node-tools /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version \
+    && npm --version \
+    && npm install --global --include=optional \
+        @anthropic-ai/claude-code \
+        @opencode/cli \
+        @openai/codex \
     && claude --version \
-    && rm -rf /var/lib/apt/lists/*
+    && opencode --version \
+    && codex --version \
+    && npm cache clean --force
 
 COPY . .
 RUN uv pip install --no-cache --no-deps --build-constraint .github/build-constraints.txt -e . \
