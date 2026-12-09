@@ -201,7 +201,7 @@ GPU / Ascend extra 在不支持的 Python 或平台上可能跳过运行时依�
 
 ## NVIDIA GPU 镜像
 
-`runtime` 和 `dev` 两个 target 都基于 `nvidia/cuda:12.9.2-cudnn-devel-ubuntu24.04`，面向 Linux x86_64。基础镜像自带 cuDNN 9.10.2。运行容器需要可访问 NVIDIA GPU 的 Docker 主机及 NVIDIA Container Toolkit。从仓库根目录执行构建命令。
+`runtime` 和 `dev` 两个 target 都基于 `nvidia/cuda:12.9.2-cudnn-devel-ubuntu24.04`，面向 Linux x86_64。基础镜像自带 cuDNN 9.10.2。启用 GPU 需要可访问 NVIDIA GPU 的 Docker 主机及 NVIDIA Container Toolkit。从仓库根目录执行构建命令。
 
 ### 服务运行镜像
 
@@ -225,12 +225,30 @@ ONNX 模型使用 `runtime.backend: onnxruntime`，并设置 `runtime.options.pr
 
 ```bash
 docker build --platform linux/amd64 --target dev \
-  -f docker/Dockerfile.amd64 -t ai-inference-dev:cu12 .
+  -f docker/Dockerfile.amd64 -t ai-dev:cu12 .
 docker run --rm -it --gpus all --shm-size=2g \
-  -v "$PWD:/workspace/ai-inference" -p 127.0.0.1:8000:8000 ai-inference-dev:cu12
+  -v "$PWD:/workspace/ai-inference" -p 127.0.0.1:8000:8000 ai-dev:cu12
 ```
 
 容器默认进入 Bash。SDK 以可编辑模式安装，挂载仓库后可以直接修改源码。开发环境包含项目基础依赖、`dev` 开发组、HTTP 服务依赖、gRPC 客户端和服务端库、protoc 代码生成、健康检查与反射。ONNX 工具有 ONNX、onnxsim、onnxslim 和 onnxscript。
+
+需要将其他项目目录挂载到后台开发容器时，先在 Docker 主机上构建 `ai-dev:cu12`。从本仓库复制启动脚本，然后进入实际需要挂载的宿主目录。
+
+```bash
+cp docker/run-cpu.sh docker/run-gpu.sh /path/to/project/
+cd /path/to/project
+```
+
+根据是否分配 GPU 选择一个入口。两个脚本都使用容器名 `ai-dev`，已有同名容器会占用该名称。
+
+```bash
+./run-cpu.sh
+# 需要 GPU 时改用下列命令
+# GPU='[0,1]' ./run-gpu.sh
+docker exec -it ai-dev bash
+```
+
+GPU 脚本默认分配全部 GPU，可通过 `GPU=0` 选择单张卡，或用 `GPU='[0,1]'` 选择多张卡。两个脚本均可用 `SHM_SIZE` 设置共享内存大小，默认为 `8g`。脚本将执行命令时的所在目录挂载到容器内的 `/workspace`，该挂载会遮住镜像内原有的 `/workspace/ai-inference`。需要调试 SDK 源码时，使用上面的 `docker run` 命令将本仓库直接挂载到 `/workspace/ai-inference`。
 
 开发镜像通过 npm 全局安装 Claude Code、OpenCode 和 Codex。构建时会检查 `claude --version`、`opencode --version` 和 `codex --version`。
 
@@ -280,7 +298,7 @@ uv pip check
 ```bash
 docker run --rm -it --gpus all --shm-size=2g \
   --cpuset-cpus=4-7 --cap-add=SYS_ADMIN \
-  -v "$PWD:/workspace/ai-inference" ai-inference-dev:cu12
+  -v "$PWD:/workspace/ai-inference" ai-dev:cu12
 ```
 
 进入容器后，检查采样权限并采集一份报告。报告写入挂载目录，可以用开发机上的 Nsight Systems GUI 打开。
